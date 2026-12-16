@@ -46,4 +46,12 @@ describe('AppShell', () => {
     expect(html).toContain('Request / Response');
     expect(html).toContain('Test Design');
   });
+  it('shows the Qtek brand and the theme toggle in the header', () => {
+    const html = renderToStaticMarkup(<AppShell health={ok} />);
+    const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'));
+    expect(header).toContain('Qtek');
+    expect(header).toContain('API Testing Studio');
+    for (const colour of ['#9E2896', '#007BC0', '#00A8B0']) expect(header).toContain(colour);
+    expect(header).toContain('aria-label="Switch to light theme"');
+  });
 });
