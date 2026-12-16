@@ -2,7 +2,12 @@ import { MAX_CASES_PER_RUN, type ApiCollection, type ApiOperation, type Environm
 import { describe, expect, it } from 'vitest';
 import { exportResponse, generateResponse, runDetail } from '../components/fixtures.js';
 import {
+  activeEnvironment,
   bodyJsonError,
+  caseTitle,
+  countExecuted,
+  defaultRequestTab,
+  filterResults,
   formatRatio,
   toRunRequest,
   defaultEnvironmentId,
@@ -16,7 +21,9 @@ import {
   studioReducer,
   toExecuteRequest,
   toExportRequest,
+  type ResultFilter,
   type StudioState,
+  type StudioView,
 } from './studio-state.js';
 
 const param = (name: string, location: 'path' | 'query' | 'header', over: Record<string, unknown> = {}) => ({
@@ -144,6 +151,12 @@ describe('studioReducer', () => {
     expect(next.selectedOperationId).toBeUndefined();
     expect(next.draft).toBeUndefined();
     expect(next.execution).toEqual({ kind: 'idle' });
+  });
+  it('clears a failed-import error once a collection opens', () => {
+    const failed = studioReducer({ ...initialStudioState, loadToken: 1 }, { type: 'import-failed', token: 1, error: { code: 'X', message: 'm' } });
+    const opening = studioReducer(failed, { type: 'collection-open-started', token: 2 });
+    const opened = studioReducer(opening, { type: 'collection-opened', token: 2, collection: collection() });
+    expect(opened.importStatus).toEqual({ kind: 'idle' });
   });
   it('handles execute transitions', () => {
     const s = studioReducer(initialStudioState, { type: 'execute-started', token: 1 });
@@ -395,5 +408,83 @@ describe('export state', () => {
     const inFlight = studioReducer(toggled(designed(), plain.id), { type: 'export-started', token: 4 });
     const changed = studioReducer(inFlight, { type: 'case-toggled', caseId: plain.id });
     expect(studioReducer(changed, { type: 'export-succeeded', token: 4, response: exportResponse }).exportState).toEqual({ kind: 'idle' });
+  });
+});
+
+describe('ui state (view and tabs)', () => {
+  const views: StudioView[] = ['overview', 'collections', 'client', 'designer', 'runner', 'reports', 'export', 'ai', 'security'];
+  const busy: StudioState = {
+    ...initialStudioState,
+    activeCollection: collection(),
+    selectedOperationId: 'getStation',
+    draft: draftFromOperation(getStation, 'e'),
+    design: { kind: 'result', response: generateResponse },
+    run: { kind: 'result', run: runDetail },
+    exportState: { kind: 'result', response: exportResponse },
+    selectedCaseIds: ['tc_0123456789abcdef'],
+  };
+
+  it('starts on the overview', () => {
+    expect(initialStudioState.ui).toEqual({ view: 'overview', responseTab: 'pretty', resultFilter: 'all' });
+  });
+  it.each(views)('view-changed to %s changes only ui.view', (view) => {
+    const next = studioReducer(busy, { type: 'view-changed', view });
+    expect(next).toEqual({ ...busy, ui: { ...busy.ui, view } });
+    for (const key of ['activeCollection', 'draft', 'design', 'run', 'exportState', 'selectedCaseIds'] as const) expect(next[key]).toBe(busy[key]);
+  });
+  it('tab and filter actions change only ui; selection, send and run reset their own tab', () => {
+    let state = studioReducer(busy, { type: 'view-changed', view: 'client' });
+    state = studioReducer(state, { type: 'request-tab-changed', tab: 'auth' });
+    state = studioReducer(state, { type: 'response-tab-changed', tab: 'raw' });
+    state = studioReducer(state, { type: 'result-filter-changed', filter: 'failed' });
+    expect(state.ui).toEqual({ view: 'client', requestTab: 'auth', responseTab: 'raw', resultFilter: 'failed' });
+    expect(state.run).toBe(busy.run);
+    expect(studioReducer(state, { type: 'execute-started', token: 1 }).ui).toEqual({ ...state.ui, responseTab: 'pretty' });
+    expect(studioReducer(state, { type: 'run-started', token: 1 }).ui).toEqual({ ...state.ui, resultFilter: 'all' });
+    const selected = studioReducer(state, { type: 'operation-selected', operationId: 'getStation' });
+    expect(selected.ui.requestTab).toBeUndefined();
+    expect(selected.ui.view).toBe('client');
+    expect(studioReducer(state, { type: 'collection-opened', token: 0, collection: collection() }).ui.view).toBe('client');
+  });
+  it('keeps a negative parameter value verbatim', () => {
+    const state = studioReducer(busy, { type: 'param-changed', location: 'queryParams', name: 'page', value: '-1' });
+    expect(state.draft?.queryParams['page']).toBe('-1');
+  });
+  it('defaultRequestTab picks the first non-empty section', () => {
+    expect(defaultRequestTab(getStation)).toBe('path');
+    expect(defaultRequestTab(op({ id: 'a', path: '/a', parameters: [param('q', 'query')] }))).toBe('query');
+    expect(defaultRequestTab(op({ id: 'b', path: '/b', parameters: [param('h', 'header')] }))).toBe('headers');
+    expect(defaultRequestTab(create)).toBe('body');
+    expect(defaultRequestTab(op({ id: 'c', path: '/c', requiresAuth: true }))).toBe('auth');
+    expect(defaultRequestTab(op({ id: 'd', path: '/d' }))).toBe('path');
+  });
+  it('filterResults and countExecuted', () => {
+    const ids = (f: ResultFilter) => filterResults(runDetail.results, f).map((r) => r.testCaseId);
+    expect(ids('all')).toHaveLength(5);
+    expect(ids('passed')).toEqual(['tc_pass']);
+    expect(ids('failed')).toEqual(['tc_fail', 'tc_demo']);
+    expect(ids('error')).toEqual(['tc_error']);
+    expect(ids('skipped')).toEqual(['tc_skip']);
+    const run = { kind: 'result', run: runDetail } as const;
+    expect(countExecuted(run, 'positive')).toBe(4);
+    expect(countExecuted(run, 'pairwise')).toBe(0);
+    expect(countExecuted(run, 'positive', 'getStation')).toBe(4);
+    expect(countExecuted(run, 'positive', 'otherOperation')).toBeUndefined();
+    expect(countExecuted({ kind: 'idle' }, 'positive')).toBeUndefined();
+  });
+  it('caseTitle takes the first sentence, truncates and falls back', () => {
+    const [tc] = generateResponse.cases;
+    if (tc === undefined) throw new Error('fixture has no case');
+    expect(caseTitle(tc)).toBe('positive baseline');
+    expect(caseTitle({ ...tc, rationale: 'Value path.id is short. More text.' })).toBe('Value path.id is short');
+    const long = caseTitle({ ...tc, rationale: 'x'.repeat(200) });
+    expect(long).toHaveLength(80);
+    expect(long.endsWith('…')).toBe(true);
+    expect(caseTitle({ ...tc, category: 'boundary', rationale: ' ' })).toBe('Boundary case');
+  });
+  it('activeEnvironment is the draft environment', () => {
+    const environments: EnvironmentSummary[] = [{ id: 'e', label: 'E', status: 'enabled', verification: 'synthetic-fallback', mode: 'offline', allowedMethods: ['GET'] }];
+    expect(activeEnvironment({ ...busy, environments })?.label).toBe('E');
+    expect(activeEnvironment({ ...initialStudioState, environments })).toBeUndefined();
   });
 });

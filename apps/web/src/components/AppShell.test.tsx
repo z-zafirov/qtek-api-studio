@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { AppShell } from './AppShell.js';
+import { AppShell, type AppShellProps } from './AppShell.js';
+
+const shell = (over: Partial<AppShellProps> = {}): string =>
+  renderToStaticMarkup(<AppShell health={{ kind: 'loading' }} view="overview" onNavigate={() => undefined} {...over} />);
 
 const ok = {
   kind: 'ok',
@@ -15,42 +18,51 @@ const ok = {
 
 describe('AppShell', () => {
   it('shows OK state with FALLBACK and AI disabled', () => {
-    const html = renderToStaticMarkup(<AppShell health={ok} />);
+    const html = shell({ health: ok });
     expect(html).toContain('Backend: OK v0.1.0');
     expect(html).toContain('Data source: FALLBACK (synthetic)');
     expect(html).toContain('AI: disabled');
   });
   it('shows the error state', () => {
-    const html = renderToStaticMarkup(<AppShell health={{ kind: 'error', message: 'Backend unreachable' }} />);
+    const html = shell({ health: { kind: 'error', message: 'Backend unreachable' } });
     expect(html).toContain('Backend: unavailable – Backend unreachable');
   });
   it('shows the loading state', () => {
-    expect(renderToStaticMarkup(<AppShell health={{ kind: 'loading' }} />)).toContain('Backend: checking…');
+    expect(shell()).toContain('Backend: checking…');
   });
-  it('renders the workspace slots and the future placeholder panel', () => {
-    const html = renderToStaticMarkup(<AppShell health={ok} importPanel={<p>IMPORT</p>} explorer={<p>EXPLORER</p>} workspace={<p>WORK</p>} testDesign={<p>DESIGN</p>} />);
-    for (const h of ['IMPORT', 'EXPLORER', 'WORK', 'DESIGN', 'Run Summary', 'AI Assistant']) {
-      expect(html).toContain(h);
+  it('lists the nine workspace views, with a divider before AI Assistant', () => {
+    const html = shell({ health: ok });
+    const nav = html.slice(html.indexOf('aria-label="Workspace"'), html.indexOf('</nav>'));
+    for (const label of ['Overview', 'Collections', 'API Client', 'Test Designer', 'Test Runner', 'Reports', 'Playwright Export', 'AI Assistant', 'Security &amp; Settings']) {
+      expect(nav).toContain(`>${label}</span>`);
     }
-    expect(html.match(/Not implemented in W0/g)).toHaveLength(1);
+    expect(nav.indexOf('role="separator"')).toBeGreaterThan(nav.indexOf('>Playwright Export<'));
+    expect(nav.indexOf('role="separator"')).toBeLessThan(nav.indexOf('>AI Assistant<'));
+    expect(html).not.toContain('Not implemented in W0');
   });
-  it('renders the runSummary slot instead of the placeholder', () => {
-    const html = renderToStaticMarkup(<AppShell health={ok} runSummary={<p>RUNS</p>} />);
-    expect(html).toContain('RUNS');
-    expect(html).not.toContain('<h2>Run Summary</h2>');
-    expect(html.match(/Not implemented in W0/g)).toHaveLength(1);
+  it('marks exactly the active view as the current page', () => {
+    const html = shell({ view: 'reports' });
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toMatch(/class="nav-reports"[^>]*aria-current="page"/);
   });
-  it('falls back to empty panels without slots', () => {
-    const html = renderToStaticMarkup(<AppShell health={ok} />);
-    expect(html).toContain('Collections');
-    expect(html).toContain('Request / Response');
-    expect(html).toContain('Test Design');
+  it('renders children in main and the explorer only when given', () => {
+    const html = shell({ children: <p>CHILD</p> });
+    expect(html.slice(html.indexOf('<main'), html.indexOf('</main>'))).toContain('CHILD');
+    expect(html).not.toContain('explorer-column');
+    expect(shell({ explorer: <p>EXPLORER</p> })).toContain('<aside class="explorer-column"><p>EXPLORER</p></aside>');
+  });
+  it('shows spec and environment chips only with context', () => {
+    expect(shell()).not.toContain('Spec:');
+    const html = shell({ context: { specLabel: 'Charge v1', environmentLabel: 'Fallback', environmentMode: 'offline' } });
+    expect(html).toContain('Spec: Charge v1');
+    expect(html).toContain('Environment: Fallback · OFFLINE');
+    expect(shell({ context: { environmentLabel: 'Demo', environmentMode: 'live' } })).toContain('Environment: Demo · LIVE');
   });
   it('shows the Qtek brand and the theme toggle in the header', () => {
-    const html = renderToStaticMarkup(<AppShell health={ok} />);
+    const html = shell({ health: ok });
     const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'));
     expect(header).toContain('Qtek');
-    expect(header).toContain('API Testing Studio');
+    expect(header).toContain('Qtek API Testing Studio');
     for (const colour of ['#9E2896', '#007BC0', '#00A8B0']) expect(header).toContain(colour);
     expect(header).toContain('aria-label="Switch to light theme"');
   });

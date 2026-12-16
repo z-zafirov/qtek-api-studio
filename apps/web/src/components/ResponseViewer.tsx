@@ -1,12 +1,26 @@
 import type { ExecutionResult, ResponseBody } from '@studio/contracts';
-import type { ExecutionState } from '../state/studio-state.js';
+import { useState } from 'react';
+import type { ExecutionState, ResponseTab } from '../state/studio-state.js';
+import { copyText } from './export-download.js';
+import { Card } from './ui/Card.js';
+import { TabPanel, Tabs } from './ui/Tabs.js';
 
-function Body({ body }: { body: ResponseBody }) {
+type ResponseResult = Extract<ExecutionResult, { outcome: 'response' }>;
+
+const bodyText = (body: ResponseBody, pretty: boolean): string =>
+  body.kind === 'json' ? JSON.stringify(body.value, null, pretty ? 2 : 0) : body.kind === 'text' ? body.value : '';
+
+/** What the tab shows as text, and therefore what Copy puts on the clipboard. */
+export function tabContent(result: ResponseResult, tab: ResponseTab): string {
+  if (tab === 'headers') return Object.entries(result.safeHeaders).map(([name, value]) => `${name}: ${value}`).join('\n');
+  return bodyText(result.body, tab === 'pretty');
+}
+
+function Body({ body, pretty }: { body: ResponseBody; pretty: boolean }) {
   switch (body.kind) {
     case 'json':
-      return <pre className="body">{JSON.stringify(body.value, null, 2)}</pre>;
     case 'text':
-      return <pre className="body">{body.value}</pre>;
+      return <pre className="body">{bodyText(body, pretty)}</pre>;
     case 'empty':
       return <p className="muted">Empty body</p>;
     case 'binary':
@@ -14,7 +28,30 @@ function Body({ body }: { body: ResponseBody }) {
   }
 }
 
-function Result({ result }: { result: ExecutionResult }) {
+function CopyButton({ text }: { text: string }) {
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  return (
+    <div className="row">
+      <button
+        type="button"
+        className="secondary"
+        disabled={text === ''}
+        onClick={() => void copyText(navigator.clipboard, text).then((ok) => setCopy(ok ? 'copied' : 'failed'))}
+      >
+        Copy
+      </button>
+      {copy !== 'idle' && <span role="status">{copy === 'copied' ? 'Copied' : 'Copy failed'}</span>}
+    </div>
+  );
+}
+
+const TABS: { id: ResponseTab; label: string }[] = [
+  { id: 'pretty', label: 'Pretty' },
+  { id: 'raw', label: 'Raw' },
+  { id: 'headers', label: 'Headers' },
+];
+
+function Result({ result, tab, onTabChange }: { result: ExecutionResult; tab: ResponseTab; onTabChange: (tab: ResponseTab) => void }) {
   if (result.outcome === 'transport-error') {
     return (
       <div className="error" role="alert">
@@ -27,10 +64,10 @@ function Result({ result }: { result: ExecutionResult }) {
   }
   return (
     <div className="response">
-      <p>
+      <p className="response-status">
         <strong className={result.statusCode >= 400 ? 'status bad' : 'status ok'}>
           {result.statusCode} {result.statusText}
-        </strong>{' '}
+        </strong>
         <span>{Math.round(result.durationMs)} ms</span> <span className="muted">{result.contentType ?? 'no content type'}</span>
       </p>
       <p className="muted">
@@ -39,25 +76,39 @@ function Result({ result }: { result: ExecutionResult }) {
       {result.redirectBlocked !== undefined && (
         <p className="notice">Redirect not followed{result.redirectBlocked.location === null ? '' : `: Location ${result.redirectBlocked.location}`}</p>
       )}
-      <ul className="headers">
-        {Object.entries(result.safeHeaders).map(([name, value]) => (
-          <li key={name}>
-            <code>{name}</code>: {value}
-          </li>
-        ))}
-      </ul>
-      <Body body={result.body} />
+      <Tabs label="Response views" idPrefix="response" tabs={TABS} active={tab} onChange={onTabChange} />
+      <TabPanel id="pretty" idPrefix="response" active={tab === 'pretty'}>
+        <Body body={result.body} pretty />
+      </TabPanel>
+      <TabPanel id="raw" idPrefix="response" active={tab === 'raw'}>
+        <Body body={result.body} pretty={false} />
+      </TabPanel>
+      <TabPanel id="headers" idPrefix="response" active={tab === 'headers'}>
+        <ul className="headers">
+          {Object.entries(result.safeHeaders).map(([name, value]) => (
+            <li key={name}>
+              <code>{name}</code>: {value}
+            </li>
+          ))}
+        </ul>
+      </TabPanel>
+      <CopyButton key={tab} text={tabContent(result, tab)} />
     </div>
   );
 }
 
-export function ResponseViewer({ execution }: { execution: ExecutionState }) {
+export interface ResponseViewerProps {
+  execution: ExecutionState;
+  responseTab: ResponseTab;
+  onResponseTabChange: (tab: ResponseTab) => void;
+}
+
+export function ResponseViewer({ execution, responseTab, onResponseTabChange }: ResponseViewerProps) {
   return (
-    <section className="panel viewer">
-      <h2>Response</h2>
+    <Card title="Response" className="viewer">
       {execution.kind === 'idle' && <p>No response yet. Send a request.</p>}
       {execution.kind === 'loading' && <p className="spinner">Sending…</p>}
-      {execution.kind === 'result' && <Result result={execution.result} />}
+      {execution.kind === 'result' && <Result result={execution.result} tab={responseTab} onTabChange={onResponseTabChange} />}
       {execution.kind === 'error' && (
         <div className="error" role="alert">
           <strong>{execution.error.code}</strong>: {execution.error.message}
@@ -72,6 +123,6 @@ export function ResponseViewer({ execution }: { execution: ExecutionState }) {
           )}
         </div>
       )}
-    </section>
+    </Card>
   );
 }

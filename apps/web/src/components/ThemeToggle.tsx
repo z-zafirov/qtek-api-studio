@@ -25,6 +25,7 @@ export function ThemeToggleButton({ theme, onChange }: { theme: Theme; onChange:
       className="theme-toggle"
       aria-pressed={theme === 'light'}
       aria-label={`Switch to ${next} theme`}
+      title={`Switch to ${next} theme`}
       onClick={() => {
         applyTheme(next);
         saveTheme(next);

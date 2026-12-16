@@ -11,15 +11,20 @@ import {
   listEnvironments,
   runTests,
 } from './api/studio-client.js';
+import { AiAssistantCard } from './components/AiAssistantCard.js';
 import { AppShell } from './components/AppShell.js';
 import { CollectionExplorer } from './components/CollectionExplorer.js';
-import { ExportPanel } from './components/ExportPanel.js';
+import { CollectionSummaryCard } from './components/CollectionSummaryCard.js';
+import { ExportView } from './components/ExportView.js';
 import { ImportPanel, MAX_UPLOAD_BYTES } from './components/ImportPanel.js';
+import { OverviewPanel } from './components/OverviewPanel.js';
 import { RequestBuilder } from './components/RequestBuilder.js';
 import { ResponseViewer } from './components/ResponseViewer.js';
 import { RunSummaryPanel } from './components/RunSummaryPanel.js';
+import { SecurityPanel } from './components/SecurityPanel.js';
 import { TestDesignPanel } from './components/TestDesignPanel.js';
-import { initialStudioState, selectedOperation, studioReducer, toExecuteRequest, toExportRequest, toGenerateRequest, toRunRequest } from './state/studio-state.js';
+import { TestRunnerPanel } from './components/TestRunnerPanel.js';
+import { activeEnvironment, countExecuted, initialStudioState, selectedOperation, studioReducer, toExecuteRequest, toExportRequest, toGenerateRequest, toRunRequest, type StudioView } from './state/studio-state.js';
 
 export function App() {
   const [health, setHealth] = useState<HealthState | { kind: 'loading' }>({ kind: 'loading' });
@@ -108,72 +113,136 @@ export function App() {
     else dispatch({ type: 'export-failed', token, error: r.error });
   }
 
-  return (
-    <AppShell
-      health={health}
-      runSummary={<RunSummaryPanel run={state.run} />}
-      exportPanel={<ExportPanel exportState={state.exportState} />}
-      testDesign={
-        <TestDesignPanel
-          {...(operation === undefined ? {} : { operation })}
-          categories={state.designCategories}
-          canGenerate={generateRequest !== undefined}
-          design={state.design}
-          onToggleCategory={(category) => dispatch({ type: 'design-category-toggled', category })}
-          onGenerate={() => void onGenerate()}
-          selectedCaseIds={state.selectedCaseIds}
-          reviewedCaseIds={state.reviewedCaseIds}
-          includeIntentionalFailure={state.includeIntentionalFailure}
-          canRun={runRequest !== undefined}
-          running={state.run.kind === 'loading'}
-          canExport={exportRequest !== undefined}
-          exporting={state.exportState.kind === 'loading'}
-          onToggleCase={(caseId) => dispatch({ type: 'case-toggled', caseId })}
-          onMarkReviewed={(caseId) => dispatch({ type: 'case-reviewed', caseId })}
-          onToggleIntentionalFailure={() => dispatch({ type: 'intentional-failure-toggled' })}
-          onRun={() => void onRun()}
-          onExport={() => void onExport()}
-        />
-      }
-      importPanel={
-        <ImportPanel
-          mode={state.importMode}
-          url={state.importUrl}
-          status={state.importStatus}
-          onModeChange={(mode) => dispatch({ type: 'set-import-mode', mode })}
-          onUrlChange={(url) => dispatch({ type: 'set-import-url', url })}
-          onImportUrl={() => {
-            if (state.importMode !== 'file') void runImport({ source: state.importMode, url: state.importUrl.trim() });
-          }}
-          onFile={(file) => void onFile(file)}
-        />
-      }
-      explorer={
-        <CollectionExplorer
-          collections={state.collections}
-          {...(state.activeCollection === undefined ? {} : { collection: state.activeCollection })}
-          {...(state.selectedOperationId === undefined ? {} : { selectedOperationId: state.selectedOperationId })}
-          filter={state.filter}
-          onFilterChange={(filter) => dispatch({ type: 'filter-changed', filter })}
-          onOpen={(id) => void openCollection(id)}
-          onSelect={(operationId) => dispatch({ type: 'operation-selected', operationId })}
-        />
-      }
-      workspace={
-        <>
-          <RequestBuilder
-            {...(operation === undefined ? {} : { operation })}
-            {...(state.draft === undefined ? {} : { draft: state.draft })}
-            environments={state.environments}
-            credentials={state.credentials}
-            sending={state.execution.kind === 'loading'}
-            onDraftChange={(patch) => dispatch({ type: 'draft-changed', patch })}
-            onParamChange={(location, name, value) => dispatch({ type: 'param-changed', location, name, value })}
-            onSend={() => void onSend()}
-          />
-          <ResponseViewer execution={state.execution} />
-        </>
-      }
+  const { view } = state.ui;
+  const navigate = (to: StudioView): void => dispatch({ type: 'view-changed', view: to });
+  const environment = activeEnvironment(state);
+  const collection = state.activeCollection;
+  const context = {
+    ...(collection === undefined ? {} : { specLabel: `${collection.title} v${collection.version}` }),
+    ...(environment === undefined ? {} : { environmentLabel: environment.label, environmentMode: environment.mode }),
+  };
+  const aiMode = health.kind === 'ok' ? health.health.modes.ai : undefined;
+  const pairwiseExecuted = state.design.kind === 'result' ? countExecuted(state.run, 'pairwise', state.design.response.operationId) : undefined;
+
+  const importPanel = (
+    <ImportPanel
+      mode={state.importMode}
+      url={state.importUrl}
+      status={state.importStatus}
+      onModeChange={(mode) => dispatch({ type: 'set-import-mode', mode })}
+      onUrlChange={(url) => dispatch({ type: 'set-import-url', url })}
+      onImportUrl={() => {
+        if (state.importMode !== 'file') void runImport({ source: state.importMode, url: state.importUrl.trim() });
+      }}
+      onFile={(file) => void onFile(file)}
     />
+  );
+
+  const explorer =
+    view === 'collections' || view === 'client' || view === 'designer' ? (
+      <CollectionExplorer
+        collections={state.collections}
+        {...(collection === undefined ? {} : { collection })}
+        {...(state.selectedOperationId === undefined ? {} : { selectedOperationId: state.selectedOperationId })}
+        filter={state.filter}
+        onFilterChange={(filter) => dispatch({ type: 'filter-changed', filter })}
+        onOpen={(id) => void openCollection(id)}
+        onSelect={(operationId) => {
+          dispatch({ type: 'operation-selected', operationId });
+          if (view === 'collections') navigate('client');
+        }}
+      />
+    ) : undefined;
+
+  function content() {
+    switch (view) {
+      case 'overview':
+        return (
+          <OverviewPanel
+            {...(collection === undefined ? {} : { collection })}
+            {...(aiMode === undefined ? {} : { aiMode })}
+            run={state.run}
+            importSlot={importPanel}
+            importWarnings={state.importStatus.kind === 'ok' ? state.importStatus.warnings.length : 0}
+            onNavigate={navigate}
+          />
+        );
+      case 'collections':
+        return (
+          <>
+            {importPanel}
+            {collection !== undefined && <CollectionSummaryCard collection={collection} />}
+          </>
+        );
+      case 'client':
+        return (
+          <div className="client-split">
+            <RequestBuilder
+              {...(operation === undefined ? {} : { operation })}
+              {...(state.draft === undefined ? {} : { draft: state.draft })}
+              {...(state.ui.requestTab === undefined ? {} : { requestTab: state.ui.requestTab })}
+              environments={state.environments}
+              credentials={state.credentials}
+              sending={state.execution.kind === 'loading'}
+              onRequestTabChange={(tab) => dispatch({ type: 'request-tab-changed', tab })}
+              onDraftChange={(patch) => dispatch({ type: 'draft-changed', patch })}
+              onParamChange={(location, name, value) => dispatch({ type: 'param-changed', location, name, value })}
+              onSend={() => void onSend()}
+            />
+            <ResponseViewer execution={state.execution} responseTab={state.ui.responseTab} onResponseTabChange={(tab) => dispatch({ type: 'response-tab-changed', tab })} />
+          </div>
+        );
+      case 'designer':
+        return (
+          <TestDesignPanel
+            {...(operation === undefined ? {} : { operation })}
+            {...(pairwiseExecuted === undefined ? {} : { pairwiseExecuted })}
+            categories={state.designCategories}
+            canGenerate={generateRequest !== undefined}
+            design={state.design}
+            onToggleCategory={(category) => dispatch({ type: 'design-category-toggled', category })}
+            onGenerate={() => void onGenerate()}
+            selectedCaseIds={state.selectedCaseIds}
+            reviewedCaseIds={state.reviewedCaseIds}
+            onToggleCase={(caseId) => dispatch({ type: 'case-toggled', caseId })}
+            onMarkReviewed={(caseId) => dispatch({ type: 'case-reviewed', caseId })}
+          />
+        );
+      case 'runner':
+        return (
+          <TestRunnerPanel
+            {...(environment === undefined ? {} : { environment })}
+            selectedCount={state.selectedCaseIds.length}
+            hasDesign={state.design.kind === 'result'}
+            includeIntentionalFailure={state.includeIntentionalFailure}
+            canRun={runRequest !== undefined}
+            running={state.run.kind === 'loading'}
+            run={state.run}
+            onToggleIntentionalFailure={() => dispatch({ type: 'intentional-failure-toggled' })}
+            onRun={() => void onRun()}
+            onViewReports={() => navigate('reports')}
+          />
+        );
+      case 'reports':
+        return <RunSummaryPanel run={state.run} resultFilter={state.ui.resultFilter} onResultFilterChange={(filter) => dispatch({ type: 'result-filter-changed', filter })} />;
+      case 'export':
+        return <ExportView canExport={exportRequest !== undefined} exporting={state.exportState.kind === 'loading'} exportState={state.exportState} onExport={() => void onExport()} />;
+      case 'ai':
+        return <AiAssistantCard {...(aiMode === undefined ? {} : { aiMode })} />;
+      case 'security':
+        return <SecurityPanel environments={state.environments} credentials={state.credentials} health={health} />;
+    }
+  }
+
+  return (
+    <AppShell health={health} view={view} onNavigate={navigate} context={context} {...(explorer === undefined ? {} : { explorer })}>
+      {/* These views have the explorer, which can open a collection, but no import panel to report a failure. */}
+      {(view === 'client' || view === 'designer') && state.importStatus.kind === 'error' && (
+        <div className="error" role="alert">
+          <strong>{state.importStatus.error.code}</strong>: {state.importStatus.error.message}
+        </div>
+      )}
+      {content()}
+    </AppShell>
   );
 }

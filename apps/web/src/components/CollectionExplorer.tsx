@@ -1,5 +1,6 @@
 import type { ApiCollection, CollectionSummary } from '@studio/contracts';
 import { groupOperations } from '../state/studio-state.js';
+import { MethodBadge } from './ui/MethodBadge.js';
 
 export interface CollectionExplorerProps {
   collections?: readonly CollectionSummary[];
@@ -13,8 +14,9 @@ export interface CollectionExplorerProps {
 
 export function CollectionExplorer(props: CollectionExplorerProps) {
   const { collection } = props;
+  const groups = collection === undefined ? [] : groupOperations(collection, props.filter);
   return (
-    <section className="panel explorer">
+    <section className="explorer">
       <h2>Collections</h2>
       {(props.collections ?? []).length > 0 && (
         <ul className="collection-list">
@@ -24,9 +26,11 @@ export function CollectionExplorer(props: CollectionExplorerProps) {
                 type="button"
                 className={c.id === collection?.id ? 'collection selected' : 'collection'}
                 aria-pressed={c.id === collection?.id}
+                title={c.title}
                 onClick={() => props.onOpen?.(c.id)}
               >
-                {c.title} <span className="muted">v{c.version} · {c.operationCount} operations · {c.provenance.dataClass}</span>
+                <span className="collection-title">{c.title}</span>
+                <span className="collection-meta muted">{`v${c.version} · ${c.operationCount} operations · ${c.provenance.dataClass}`}</span>
               </button>
             </li>
           ))}
@@ -36,19 +40,23 @@ export function CollectionExplorer(props: CollectionExplorerProps) {
         <p>No collection imported yet.</p>
       ) : (
         <>
-          <p className="collection-name">
-            {collection.title} <span className="muted">v{collection.version}</span>
-          </p>
+          {props.collections === undefined && (
+            <p className="collection-name">
+              {collection.title} <span className="muted">v{collection.version}</span>
+            </p>
+          )}
           <input
             type="search"
+            className="search"
             aria-label="Filter operations"
-            placeholder="Filter by path, summary or id"
+            placeholder="Filter operations"
             value={props.filter}
             onChange={(e) => props.onFilterChange(e.target.value)}
           />
-          {groupOperations(collection, props.filter).map((group) => (
-            <div key={group.tag} className="tag-group">
-              <h3>{group.tag}</h3>
+          {groups.length === 0 && <p className="muted">No operations match the filter.</p>}
+          {groups.map((group) => (
+            <details key={group.tag} className="tag-group" open>
+              <summary>{`${group.tag} (${group.operations.length})`}</summary>
               <ul>
                 {group.operations.map((op) => (
                   <li key={op.id}>
@@ -58,12 +66,12 @@ export function CollectionExplorer(props: CollectionExplorerProps) {
                       aria-pressed={op.id === props.selectedOperationId}
                       onClick={() => props.onSelect(op.id)}
                     >
-                      <span className={`method-badge ${op.method.toLowerCase()}`}>{op.method}</span> <span className="path">{op.path}</span>
+                      <MethodBadge method={op.method} /> <span className="path">{op.path}</span>
                     </button>
                   </li>
                 ))}
               </ul>
-            </div>
+            </details>
           ))}
         </>
       )}

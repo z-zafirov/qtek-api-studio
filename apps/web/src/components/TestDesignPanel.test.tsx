@@ -18,16 +18,8 @@ const render = ({ withoutOperation = false, ...over }: Over = {}): string =>
       onGenerate={() => undefined}
       selectedCaseIds={[]}
       reviewedCaseIds={[]}
-      includeIntentionalFailure={false}
-      canRun={false}
-      running={false}
-      canExport={false}
-      exporting={false}
       onToggleCase={() => undefined}
       onMarkReviewed={() => undefined}
-      onToggleIntentionalFailure={() => undefined}
-      onRun={() => undefined}
-      onExport={() => undefined}
       {...over}
     />,
   );
@@ -45,15 +37,13 @@ describe('TestDesignPanel', () => {
     expect(html).toContain('Only selected cases run, one at a time. Unreviewed cases are skipped.');
     expect(html).not.toContain('nothing executes');
   });
-  it('renders one case checkbox per case plus the demo checkbox', () => {
+  it('renders one case checkbox per case', () => {
     const html = render({ design: result(), selectedCaseIds: ['tc_fedcba9876543210'] });
     expect(html).toContain('aria-label="Select tc_0123456789abcdef"');
     expect(html).toContain('aria-label="Select tc_fedcba9876543210"');
-    // 4 category boxes + 2 case boxes + the demo box
-    expect(html.match(/type="checkbox"/g)).toHaveLength(7);
-    expect(html).toContain('Add CH-07 intentional failure (demo, not a Charge defect)');
+    // 4 category boxes + 2 case boxes; the CH-07 box moved to the Test Runner
+    expect(html.match(/type="checkbox"/g)).toHaveLength(6);
     expect(html.match(/checked=""/g)).toHaveLength(4 + 1);
-    expect(render({ design: result(), includeIntentionalFailure: true }).match(/checked=""/g)).toHaveLength(4 + 1);
   });
   it('Mark reviewed button only for unreviewed requiresReview cases; Reviewed badge after', () => {
     const before = render({ design: result() });
@@ -62,11 +52,6 @@ describe('TestDesignPanel', () => {
     const after = render({ design: result(), reviewedCaseIds: ['tc_0123456789abcdef'] });
     expect(after).not.toContain('>Mark reviewed<');
     expect(after).toContain('<span class="badge live">Reviewed</span>');
-  });
-  it('Run button shows the count and is disabled when canRun is false or running', () => {
-    expect(render({ design: result(), canRun: false, selectedCaseIds: [] })).toMatch(/<button[^>]*disabled=""[^>]*>Run selected \(0\)<\/button>/);
-    expect(render({ design: result(), canRun: true, selectedCaseIds: ['a', 'b'] })).toMatch(/<button(?![^>]*disabled)[^>]*>Run selected \(2\)<\/button>/);
-    expect(render({ design: result(), canRun: true, running: true, selectedCaseIds: ['a'] })).toMatch(/<button[^>]*disabled=""[^>]*>Run selected \(1\)<\/button>/);
   });
   it('reflects the selected categories in the checkboxes', () => {
     const html = render({ categories: ['positive', 'pairwise'] });
@@ -126,10 +111,18 @@ describe('TestDesignPanel', () => {
     expect(html).toContain('Unknown environment');
   });
 
-  it('the Export button is disabled unless an export is possible and none is running', () => {
-    const button = (over: Over) => render({ design: result(), ...over }).match(/<button[^>]*>Export selected to Playwright<\/button>/)?.[0] ?? '';
-    expect(button({ canExport: false })).toContain('disabled=""');
-    expect(button({ canExport: true, exporting: true })).toContain('disabled=""');
-    expect(button({ canExport: true })).not.toContain('disabled');
+  it('shows per-strategy counts, readable case names and no AI wording', () => {
+    const html = render({ design: result() });
+    expect(html).toContain('>1 case</span>');
+    expect(html).toContain('>0 cases</span>');
+    expect(html).toContain('<strong>page_size above maximum 100</strong>');
+    expect(html).toContain('Rule-based generation (deterministic)');
+    expect(html).not.toMatch(/\bAI\b/);
+  });
+  it('states what was designed and what was executed for pairwise', () => {
+    const html = render({ design: result() });
+    expect(html).toContain('Designed combinations: 4');
+    expect(html).toContain('Executed: not run yet');
+    expect(render({ design: result(), pairwiseExecuted: 3 })).toContain('Executed: 3');
   });
 });

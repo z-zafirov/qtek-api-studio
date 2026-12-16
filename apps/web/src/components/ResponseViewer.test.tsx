@@ -1,8 +1,8 @@
 import type { ExecutionResult } from '@studio/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ExecutionState } from '../state/studio-state.js';
-import { ResponseViewer } from './ResponseViewer.js';
+import type { ExecutionState, ResponseTab } from '../state/studio-state.js';
+import { ResponseViewer, tabContent } from './ResponseViewer.js';
 
 const request = {
   method: 'GET' as const,
@@ -17,7 +17,8 @@ const response = (over: Partial<Extract<ExecutionResult, { outcome: 'response' }
   kind: 'result',
   result: { outcome: 'response', request, statusCode: 200, statusText: 'OK', durationMs: 12.4, contentType: 'application/json', safeHeaders: { 'content-type': 'application/json' }, body: { kind: 'empty' }, ...over },
 });
-const render = (execution: ExecutionState): string => renderToStaticMarkup(<ResponseViewer execution={execution} />);
+const render = (execution: ExecutionState, responseTab: ResponseTab = 'pretty'): string =>
+  renderToStaticMarkup(<ResponseViewer execution={execution} responseTab={responseTab} onResponseTabChange={() => undefined} />);
 
 describe('ResponseViewer', () => {
   it('renders the empty and loading states', () => {
@@ -50,5 +51,21 @@ describe('ResponseViewer', () => {
     const envelope = render({ kind: 'error', error: { code: 'VALIDATION_FAILED', message: 'bad', details: [{ path: 'pathParams.id', message: 'missing' }] } });
     expect(envelope).toContain('VALIDATION_FAILED');
     expect(envelope).toContain('pathParams.id: missing');
+  });
+  it('offers Pretty, Raw and Headers tabs and a Copy button, hiding inactive panels', () => {
+    const html = render(response({ body: { kind: 'json', value: { a: 1 } } }));
+    for (const label of ['Pretty', 'Raw', 'Headers']) expect(html).toContain(`>${label}</button>`);
+    expect(html).toContain('<pre class="body">{&quot;a&quot;:1}</pre>');
+    expect(html).toMatch(/id="response-headers-panel"[^>]*hidden=""/);
+    expect(html).not.toMatch(/id="response-pretty-panel"[^>]*hidden/);
+    expect(html).toMatch(/<button[^>]*>Copy<\/button>/);
+    expect(render(response({}), 'headers')).not.toMatch(/id="response-headers-panel"[^>]*hidden/);
+  });
+  it('copies what the active tab shows, built only from server body and safe headers', () => {
+    const result = response({ safeHeaders: { 'content-type': 'application/json', 'x-a': '1' }, body: { kind: 'json', value: { a: 1 } } });
+    if (result.kind !== 'result' || result.result.outcome !== 'response') throw new Error('fixture');
+    expect(tabContent(result.result, 'raw')).toBe('{"a":1}');
+    expect(tabContent(result.result, 'pretty')).toBe('{\n  "a": 1\n}');
+    expect(tabContent(result.result, 'headers')).toBe('content-type: application/json\nx-a: 1');
   });
 });
