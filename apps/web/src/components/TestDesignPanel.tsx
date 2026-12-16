@@ -1,5 +1,7 @@
 import type { ApiOperation, GenerateTestsResponse, TestCase, TestCategory } from '@studio/contracts';
-import { ALL_TEST_CATEGORIES, assertionSummary, requestSummary, type StudioState } from '../state/studio-state.js';
+import { Fragment } from 'react';
+import { ALL_TEST_CATEGORIES, assertionSummary, CATEGORY_LABEL, caseTitle, requestSummary, type StudioState } from '../state/studio-state.js';
+import { Card } from './ui/Card.js';
 
 export interface TestDesignPanelProps {
   operation?: ApiOperation;
@@ -12,21 +14,22 @@ export interface TestDesignPanelProps {
   onGenerate: () => void;
   selectedCaseIds: readonly string[];
   reviewedCaseIds: readonly string[];
-  includeIntentionalFailure: boolean;
-  canRun: boolean;
-  running: boolean;
-  canExport: boolean;
-  exporting: boolean;
+  /** Non-skipped pairwise results of the last run for this operation; undefined when it was not run. */
+  pairwiseExecuted?: number;
   onToggleCase: (id: string) => void;
   onMarkReviewed: (id: string) => void;
-  onToggleIntentionalFailure: () => void;
-  onRun: () => void;
-  onExport: () => void;
 }
 
 type CaseControls = Pick<TestDesignPanelProps, 'selectedCaseIds' | 'reviewedCaseIds' | 'onToggleCase' | 'onMarkReviewed'>;
 
 const MAX_WARNINGS_SHOWN = 20;
+
+const CATEGORY_DESCRIPTION: Record<TestCategory, string> = {
+  positive: 'Valid input from documented examples.',
+  negative: 'One documented constraint broken.',
+  boundary: 'Values at documented limits.',
+  pairwise: 'Pairs of documented factor values.',
+};
 
 const DATA_LABELS: Record<GenerateTestsResponse['dataClass'], string> = {
   synthetic: 'FALLBACK (synthetic)',
@@ -34,16 +37,27 @@ const DATA_LABELS: Record<GenerateTestsResponse['dataClass'], string> = {
   'local-file': 'Local file',
 };
 
-function Pairwise({ report }: { report: NonNullable<GenerateTestsResponse['pairwise']> }) {
+interface PairwiseCounts {
+  generated: number;
+  selected: number;
+  executed?: number;
+}
+
+function Pairwise({ report, counts }: { report: NonNullable<GenerateTestsResponse['pairwise']>; counts: PairwiseCounts }) {
   const synthetic = report.source === 'synthetic-fixture';
   return (
     <section className="pairwise">
       <h3>Pairwise</h3>
       <p className={synthetic ? 'badge offline' : 'badge'}>{synthetic ? 'SYNTHETIC FIXTURE — FALLBACK, not a Charge schema' : 'Documented factors'}</p>
       <p>{report.label}</p>
-      <p>
-        Pair coverage {report.covered}/{report.required}
-      </p>
+      <dl className="pairwise-stats">
+        <div>{`Factor source: ${synthetic ? 'demonstration (synthetic fixture)' : 'documented factors'}`}</div>
+        <div>{`Designed combinations: ${report.rows.length}`}</div>
+        <div>{`Pair coverage ${report.covered}/${report.required}`}</div>
+        <div>{`Generated pairwise cases: ${counts.generated}`}</div>
+        <div>{`Selected for run: ${counts.selected}`}</div>
+        <div>{`Executed: ${counts.executed ?? 'not run yet'}`}</div>
+      </dl>
       {report.missing.length > 0 && <p>Missing pairs: {report.missing.join(', ')}</p>}
       <table className="test-table">
         <thead>
@@ -75,51 +89,71 @@ function CaseTable({ operation, cases, accepted, controls }: { operation: ApiOpe
       <thead>
         <tr>
           <th>Run</th>
-          <th>Id</th>
-          <th>Category</th>
+          <th>Case</th>
           <th>Request</th>
           <th>Assertions</th>
           <th>Review</th>
-          <th>Rationale</th>
         </tr>
       </thead>
       <tbody>
         {rows.map(({ testCase: c, ai }) => (
-          <tr key={c.id}>
-            <td>
-              <input type="checkbox" aria-label={`Select ${c.id}`} checked={controls.selectedCaseIds.includes(c.id)} onChange={() => controls.onToggleCase(c.id)} />
-            </td>
-            <td>
-              {c.id}
-              {ai && <span className="badge offline">AI proposal</span>}
-            </td>
-            <td>{c.category}</td>
-            <td>{requestSummary(operation, c.request)}</td>
-            <td>{c.assertions.length === 0 ? 'none — review' : c.assertions.map(assertionSummary).join(', ')}</td>
-            <td>
-              {c.requiresReview &&
-                (controls.reviewedCaseIds.includes(c.id) ? (
-                  <span className="badge live">Reviewed</span>
-                ) : (
-                  <>
-                    <span className="badge offline">Needs review</span>{' '}
-                    <button type="button" onClick={() => controls.onMarkReviewed(c.id)}>
-                      Mark reviewed
-                    </button>
-                  </>
-                ))}
-            </td>
-            <td>{c.rationale}</td>
-          </tr>
+          <Fragment key={c.id}>
+            <tr {...(ai ? { className: 'ai-case' } : {})}>
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${c.id}`}
+                  checked={controls.selectedCaseIds.includes(c.id)}
+                  onChange={() => controls.onToggleCase(c.id)}
+                />
+              </td>
+              <td>
+                <strong>{caseTitle(c)}</strong>
+                <br />
+                <span className="muted">{`${CATEGORY_LABEL[c.category]} · ${c.id}`}</span>
+                {ai && <> <span className="badge offline">AI proposal</span></>}
+              </td>
+              <td>{requestSummary(operation, c.request)}</td>
+              <td>{c.assertions.length === 0 ? 'none — review' : c.assertions.map(assertionSummary).join(', ')}</td>
+              <td>
+                {c.requiresReview &&
+                  (controls.reviewedCaseIds.includes(c.id) ? (
+                    <span className="badge live">Reviewed</span>
+                  ) : (
+                    <>
+                      <span className="badge offline">Needs review</span>{' '}
+                      <button type="button" onClick={() => controls.onMarkReviewed(c.id)}>
+                        Mark reviewed
+                      </button>
+                    </>
+                  ))}
+              </td>
+            </tr>
+            <tr>
+              <td />
+              <td colSpan={4}>
+                <details>
+                  <summary>Details</summary>
+                  <p>{c.rationale}</p>
+                  <ul>
+                    {c.assertions.map((a, i) => (
+                      <li key={i}>{assertionSummary(a)}</li>
+                    ))}
+                  </ul>
+                </details>
+              </td>
+            </tr>
+          </Fragment>
         ))}
       </tbody>
     </table>
   );
 }
 
-function Result({ operation, response, accepted, controls }: { operation: ApiOperation; response: GenerateTestsResponse; accepted: TestCase[]; controls: CaseControls }) {
+function Result({ operation, response, accepted, controls, executed }: { operation: ApiOperation; response: GenerateTestsResponse; accepted: TestCase[]; controls: CaseControls; executed?: number }) {
   const shown = response.warnings.slice(0, MAX_WARNINGS_SHOWN);
   const hidden = response.warnings.length - shown.length;
+  const pairwiseCases = response.cases.filter((c) => c.category === 'pairwise');
   return (
     <>
       <p className="badge">Data: {DATA_LABELS[response.dataClass]}</p>
@@ -134,25 +168,39 @@ function Result({ operation, response, accepted, controls }: { operation: ApiOpe
           {hidden > 0 && <li>…and {hidden} more</li>}
         </ul>
       )}
-      {response.pairwise !== undefined && <Pairwise report={response.pairwise} />}
+      {response.pairwise !== undefined && (
+        <Pairwise
+          report={response.pairwise}
+          counts={{
+            generated: pairwiseCases.length,
+            selected: pairwiseCases.filter((c) => controls.selectedCaseIds.includes(c.id)).length,
+            ...(executed === undefined ? {} : { executed }),
+          }}
+        />
+      )}
     </>
   );
 }
 
+const caseCount = (n: number): string => `${n} ${n === 1 ? 'case' : 'cases'}`;
+
 export function TestDesignPanel(props: TestDesignPanelProps) {
   const { operation, design } = props;
+  const cases = design.kind === 'result' ? design.response.cases : undefined;
   const accepted = props.acceptedProposals ?? [];
   return (
-    <section className="panel test-design">
-      <h2>Test Design</h2>
-      <p className="notice">Only selected cases run, one at a time. Unreviewed cases are skipped.</p>
+    <Card title="Test Design" icon="designer" className="test-design">
+      <p className="notice">Only selected cases run, one at a time. Unreviewed cases are skipped. Rule-based generation (deterministic).</p>
       {operation === undefined ? (
         <p>Select an operation to design tests.</p>
       ) : (
-        <div className="row">
+        <div className="strategy-grid">
           {ALL_TEST_CATEGORIES.map((category) => (
-            <label key={category}>
-              <input type="checkbox" checked={props.categories.includes(category)} onChange={() => props.onToggleCategory(category)} /> {category}
+            <label key={category} className="strategy-card">
+              <input type="checkbox" checked={props.categories.includes(category)} onChange={() => props.onToggleCategory(category)} />
+              <strong>{CATEGORY_LABEL[category]}</strong>
+              <span className="hint">{CATEGORY_DESCRIPTION[category]}</span>
+              {cases !== undefined && <span className="count muted">{caseCount(cases.filter((c) => c.category === category).length)}</span>}
             </label>
           ))}
         </div>
@@ -167,25 +215,12 @@ export function TestDesignPanel(props: TestDesignPanelProps) {
         </div>
       )}
       {(design.kind === 'result' || accepted.length > 0) && operation !== undefined && (
-        <>
-          {design.kind === 'result' ? (
-            <Result operation={operation} response={design.response} accepted={accepted} controls={props} />
-          ) : (
-            <CaseTable operation={operation} cases={[]} accepted={accepted} controls={props} />
-          )}
-          <div className="row">
-            <label>
-              <input type="checkbox" checked={props.includeIntentionalFailure} onChange={props.onToggleIntentionalFailure} /> Add CH-07 intentional failure (demo, not a Charge defect)
-            </label>
-            <button type="button" disabled={!props.canRun || props.running} onClick={props.onRun}>
-              Run selected ({props.selectedCaseIds.length})
-            </button>
-            <button type="button" disabled={!props.canExport || props.exporting} onClick={props.onExport}>
-              Export selected to Playwright
-            </button>
-          </div>
-        </>
+        design.kind === 'result' ? (
+          <Result operation={operation} response={design.response} accepted={accepted} controls={props} {...(props.pairwiseExecuted === undefined ? {} : { executed: props.pairwiseExecuted })} />
+        ) : (
+          <CaseTable operation={operation} cases={[]} accepted={accepted} controls={props} />
+        )
       )}
-    </section>
+    </Card>
   );
 }

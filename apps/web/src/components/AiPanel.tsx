@@ -1,5 +1,7 @@
 import type { AiAssistRequest, ApiOperation, TestRunResult } from '@studio/contracts';
 import { assertionSummary, requestSummary, type AiState } from '../state/studio-state.js';
+import { AI_UNAVAILABLE } from './AiAssistantCard.js';
+import { Card } from './ui/Card.js';
 
 export interface AiPanelProps {
   status: AiState['status'];
@@ -52,9 +54,9 @@ export function AiPanel(props: AiPanelProps) {
   const fromAssist = assist.kind === 'result' ? assist.result.context : undefined;
   const fromPreview = preview.kind === 'result' ? preview.result.context : undefined;
   const shown = props.contextFrom === 'assist' ? (fromAssist ?? fromPreview) : (fromPreview ?? fromAssist);
+  const inactive = status.kind === 'ok' && !status.status.available;
   return (
-    <section className="panel ai">
-      <h2>AI Assistant</h2>
+    <Card title="AI Assistant" icon="ai" className={inactive ? 'ai inactive' : 'ai'}>
       {status.kind === 'loading' && <p className="spinner">AI mode loading…</p>}
       {status.kind === 'error' && (
         <>
@@ -68,7 +70,8 @@ export function AiPanel(props: AiPanelProps) {
             AI mode: {status.status.mode} <span className={status.status.label === 'LIVE' ? 'badge live' : 'badge offline'}>{status.status.label}</span>
             {status.status.provider !== null && <span className="muted"> {status.status.provider.label}</span>}
           </p>
-          {!status.status.available && <p className="notice">{status.status.mode === 'disabled' ? 'AI is disabled — nothing is sent' : 'AI is unavailable — nothing is sent'}</p>}
+          {inactive && <p>{AI_UNAVAILABLE}</p>}
+          {inactive && <p className="notice">{status.status.mode === 'disabled' ? 'AI is disabled — nothing is sent' : 'AI is unavailable — nothing is sent'}</p>}
           <ul className="muted">
             {status.status.limitations.map((l) => (
               <li key={l}>{l}</li>
@@ -178,6 +181,6 @@ export function AiPanel(props: AiPanelProps) {
           )}
         </section>
       )}
-    </section>
+    </Card>
   );
 }

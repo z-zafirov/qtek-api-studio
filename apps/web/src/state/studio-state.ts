@@ -21,6 +21,7 @@ import {
   type RunTestsRequest,
   type TestCase,
   type TestRunDetail,
+  type TestRunResult,
 } from '@studio/contracts';
 import type { ClientError } from '../api/studio-client.js';
 
@@ -91,7 +92,21 @@ export interface AiState {
 
 export const ALL_TEST_CATEGORIES: readonly TestCategory[] = ['positive', 'negative', 'boundary', 'pairwise'];
 
+export type StudioView = 'overview' | 'collections' | 'client' | 'designer' | 'runner' | 'reports' | 'export' | 'ai' | 'security';
+export type RequestTab = 'path' | 'query' | 'headers' | 'auth' | 'body';
+export type ResponseTab = 'pretty' | 'raw' | 'headers';
+export type ResultFilter = 'all' | 'passed' | 'failed' | 'error' | 'skipped';
+
+/** Lives in the reducer because switching views unmounts the components. `requestTab` undefined means "auto". */
+export interface StudioUi {
+  view: StudioView;
+  requestTab?: RequestTab;
+  responseTab: ResponseTab;
+  resultFilter: ResultFilter;
+}
+
 export interface StudioState {
+  ui: StudioUi;
   environments: EnvironmentSummary[];
   credentials: CredentialRefSummary[];
   collections: CollectionSummary[];
@@ -129,6 +144,7 @@ export interface StudioState {
 }
 
 export const initialStudioState: StudioState = {
+  ui: { view: 'overview', responseTab: 'pretty', resultFilter: 'all' },
   environments: [],
   credentials: [],
   collections: [],
@@ -154,6 +170,10 @@ export const initialStudioState: StudioState = {
 };
 
 export type StudioAction =
+  | { type: 'view-changed'; view: StudioView }
+  | { type: 'request-tab-changed'; tab: RequestTab }
+  | { type: 'response-tab-changed'; tab: ResponseTab }
+  | { type: 'result-filter-changed'; filter: ResultFilter }
   | { type: 'environments-loaded'; environments: EnvironmentSummary[] }
   | { type: 'credentials-loaded'; credentials: CredentialRefSummary[] }
   | { type: 'collections-loaded'; collections: CollectionSummary[] }
@@ -391,6 +411,14 @@ function withoutSelection(state: StudioState): StudioState {
 
 export function studioReducer(state: StudioState, action: StudioAction): StudioState {
   switch (action.type) {
+    case 'view-changed':
+      return { ...state, ui: { ...state.ui, view: action.view } };
+    case 'request-tab-changed':
+      return { ...state, ui: { ...state.ui, requestTab: action.tab } };
+    case 'response-tab-changed':
+      return { ...state, ui: { ...state.ui, responseTab: action.tab } };
+    case 'result-filter-changed':
+      return { ...state, ui: { ...state.ui, resultFilter: action.filter } };
     case 'environments-loaded':
       return { ...state, environments: action.environments };
     case 'credentials-loaded':
@@ -466,13 +494,17 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         activeCollection: action.collection,
         execution: { kind: 'idle' },
         filter: '',
+        importStatus: state.importStatus.kind === 'error' ? { kind: 'idle' } : state.importStatus,
       };
     }
     case 'operation-selected': {
       const op = state.activeCollection?.operations.find((o) => o.id === action.operationId);
       if (state.activeCollection === undefined || op === undefined) return state;
+      const ui = { ...state.ui };
+      delete ui.requestTab;
       return {
         ...state,
+        ui,
         selectedOperationId: op.id,
         draft: draftFromOperation(op, defaultEnvironmentId(state.activeCollection, state.environments)),
         execution: { kind: 'idle' },
@@ -497,7 +529,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
     case 'filter-changed':
       return { ...state, filter: action.filter };
     case 'execute-started':
-      return { ...state, executeToken: action.token, execution: { kind: 'loading' } };
+      return { ...state, ui: { ...state.ui, responseTab: 'pretty' }, executeToken: action.token, execution: { kind: 'loading' } };
     case 'execute-succeeded':
       return action.token !== state.executeToken ? state : { ...state, execution: { kind: 'result', result: action.result } };
     case 'execute-failed':
@@ -529,7 +561,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
     case 'intentional-failure-toggled':
       return { ...state, ...noExport(), includeIntentionalFailure: !state.includeIntentionalFailure };
     case 'run-started':
-      return { ...state, runToken: action.token, run: { kind: 'loading' } };
+      return { ...state, ui: { ...state.ui, resultFilter: 'all' }, runToken: action.token, run: { kind: 'loading' } };
     case 'run-succeeded':
       return action.token !== state.runToken ? state : { ...state, run: { kind: 'result', run: action.run } };
     case 'run-failed':
@@ -568,4 +600,41 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       };
     }
   }
+}
+
+/** The first non-empty request section, in the order a user fills them. */
+export function defaultRequestTab(op: ApiOperation): RequestTab {
+  const has = (location: 'path' | 'query' | 'header'): boolean => op.parameters.some((p) => p.in === location);
+  if (has('path')) return 'path';
+  if (has('query')) return 'query';
+  if (has('header')) return 'headers';
+  if (jsonBodyMedia(op) !== undefined) return 'body';
+  return op.requiresAuth ? 'auth' : 'path';
+}
+
+export function filterResults(results: readonly TestRunResult[], filter: ResultFilter): TestRunResult[] {
+  return results.filter((r) => filter === 'all' || r.verdict === filter);
+}
+
+/** Non-skipped results of a category. Undefined when there is no run, or the run never touched `operationId`. */
+export function countExecuted(run: RunState, category: TestCategory, operationId?: string): number | undefined {
+  if (run.kind !== 'result') return undefined;
+  const results = run.run.results.filter((r) => operationId === undefined || r.operationId === operationId);
+  if (operationId !== undefined && results.length === 0) return undefined;
+  return results.filter((r) => r.category === category && r.verdict !== 'skipped').length;
+}
+
+export const CATEGORY_LABEL: Record<TestCategory, string> = { positive: 'Positive', negative: 'Negative', boundary: 'Boundary', pairwise: 'Pairwise' };
+
+const MAX_TITLE = 80;
+
+/** A readable name from the server rationale: its first sentence or clause. */
+export function caseTitle(tc: TestCase): string {
+  const first = tc.rationale.trim().split(/;|[.!?](?:\s|$)/)[0]?.trim() ?? '';
+  if (first === '') return `${CATEGORY_LABEL[tc.category]} case`;
+  return first.length <= MAX_TITLE ? first : `${first.slice(0, MAX_TITLE - 1)}…`;
+}
+
+export function activeEnvironment(state: StudioState): EnvironmentSummary | undefined {
+  return state.environments.find((e) => e.id === state.draft?.environmentId);
 }

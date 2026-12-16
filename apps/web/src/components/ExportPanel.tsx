@@ -2,6 +2,7 @@ import type { ExportPlaywrightResponse } from '@studio/contracts';
 import { useState } from 'react';
 import type { ExportState } from '../state/studio-state.js';
 import { copyText, downloadName, toBlobParts } from './export-download.js';
+import { Card } from './ui/Card.js';
 
 type CopyStatus = 'idle' | 'copied' | 'failed';
 
@@ -102,8 +103,7 @@ function Result({ response }: { response: ExportPlaywrightResponse }) {
 export function ExportPanel({ exportState }: { exportState: ExportState }) {
   if (exportState.kind === 'idle') return null;
   return (
-    <section className="panel export">
-      <h2>Playwright Export</h2>
+    <Card title="Playwright Export" className="export">
       {exportState.kind === 'loading' && <p className="spinner">Exporting…</p>}
       {exportState.kind === 'error' && (
         <div className="error" role="alert">
@@ -121,6 +121,6 @@ export function ExportPanel({ exportState }: { exportState: ExportState }) {
         </div>
       )}
       {exportState.kind === 'result' && <Result response={exportState.response} />}
-    </section>
+    </Card>
   );
 }

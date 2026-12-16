@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AiState } from '../state/studio-state.js';
+import { AI_UNAVAILABLE } from './AiAssistantCard.js';
 import { aiAssistResponse, aiDisabledStatus, aiMockStatus, aiPreview, getStation, runDetail } from './fixtures.js';
 import { AiPanel, type AiPanelProps } from './AiPanel.js';
 
@@ -49,6 +50,19 @@ describe('AiPanel', () => {
     expect(html).toMatch(/<button type="button" disabled="">Ask for suggestions<\/button>/);
     expect(html).toMatch(/<button type="button" disabled="">Analyze<\/button>/);
     expect(html).toMatch(/<button type="button">Preview what is sent<\/button>/);
+  });
+  it.each([
+    ['disabled', aiDisabledStatus],
+    ['refused live', { ...aiDisabledStatus, mode: 'live', label: 'LIVE' } as const],
+  ])('marks %s AI as inactive with the unavailable wording', (_name, status) => {
+    const html = render({ status: { kind: 'ok', status } });
+    expect(html).toContain('class="card ai inactive"');
+    expect(html).toContain(AI_UNAVAILABLE);
+  });
+  it('does not call an available provider unavailable', () => {
+    const html = render();
+    expect(html).toContain('class="card ai"');
+    expect(html).not.toContain(AI_UNAVAILABLE);
   });
   it('disables every request while one is in flight', () => {
     const html = render({ canRequest: false });

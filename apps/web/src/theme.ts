@@ -2,7 +2,7 @@ export type Theme = 'dark' | 'light';
 
 const STORAGE_KEY = 'qtek-theme';
 
-// The one browser-storage access in the web app: it holds a UI preference only, never data or secrets (D-30).
+// The one browser-storage access in the web app: it holds a UI preference only, never data or secrets (D-32).
 // eslint-disable-next-line no-restricted-globals
 const storage = (): Storage => localStorage;
 

@@ -1,4 +1,6 @@
 import type { ImportStatus, ImportMode } from '../state/studio-state.js';
+import { Card } from './ui/Card.js';
+import { Tabs } from './ui/Tabs.js';
 
 export const MAX_UPLOAD_BYTES = 1_048_576;
 
@@ -12,58 +14,50 @@ export interface ImportPanelProps {
   onFile: (file: File) => void;
 }
 
-const MODES: { mode: ImportMode; label: string }[] = [
-  { mode: 'swagger-ui-url', label: 'Swagger UI URL' },
-  { mode: 'spec-url', label: 'OpenAPI URL' },
-  { mode: 'file', label: 'File' },
+const MODES: { id: ImportMode; label: string }[] = [
+  { id: 'swagger-ui-url', label: 'Swagger UI URL' },
+  { id: 'spec-url', label: 'OpenAPI URL' },
+  { id: 'file', label: 'File' },
 ];
 
 export function ImportPanel(props: ImportPanelProps) {
   const { mode, status } = props;
   return (
-    <section className="panel import-panel">
-      <h2>Import OpenAPI</h2>
-      <div className="tabs" role="tablist">
-        {MODES.map((m) => (
-          <button
-            key={m.mode}
-            type="button"
-            role="tab"
-            aria-selected={m.mode === mode}
-            className={m.mode === mode ? 'tab selected' : 'tab'}
-            onClick={() => props.onModeChange(m.mode)}
-          >
-            {m.label}
-          </button>
-        ))}
+    <Card title="Import OpenAPI" className="import-panel">
+      <Tabs label="Import method" idPrefix="import" panelId="import-source" tabs={MODES} active={mode} onChange={props.onModeChange} />
+      <div id="import-source">
+        {mode === 'file' ? (
+          <div className="field">
+            <label htmlFor="import-file">OpenAPI file (.json, .yaml, .yml; max 1 MiB)</label>
+            <input
+              id="import-file"
+              type="file"
+              accept=".json,.yaml,.yml"
+              disabled={status.kind === 'loading'}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file !== undefined) props.onFile(file);
+              }}
+            />
+          </div>
+        ) : (
+          <div className="field">
+            <label htmlFor="import-url">{mode === 'swagger-ui-url' ? 'Swagger UI URL' : 'OpenAPI URL'}</label>
+            <div className="input-row">
+              <input
+                id="import-url"
+                type="url"
+                placeholder={mode === 'swagger-ui-url' ? 'https://charge-api.qacraft.org/docs' : 'https://charge-api.qacraft.org/openapi.json'}
+                value={props.url}
+                onChange={(e) => props.onUrlChange(e.target.value)}
+              />
+              <button type="button" disabled={status.kind === 'loading' || props.url.trim() === ''} onClick={props.onImportUrl}>
+                Import
+              </button>
+            </div>
+          </div>
+        )}
       </div>
-      {mode === 'file' ? (
-        <label>
-          OpenAPI file (.json, .yaml, .yml; max 1 MiB)
-          <input
-            type="file"
-            accept=".json,.yaml,.yml"
-            disabled={status.kind === 'loading'}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file !== undefined) props.onFile(file);
-            }}
-          />
-        </label>
-      ) : (
-        <div className="row">
-          <input
-            type="url"
-            aria-label={mode === 'swagger-ui-url' ? 'Swagger UI URL' : 'OpenAPI URL'}
-            placeholder={mode === 'swagger-ui-url' ? 'https://charge-api.qacraft.org/docs' : 'https://charge-api.qacraft.org/openapi.json'}
-            value={props.url}
-            onChange={(e) => props.onUrlChange(e.target.value)}
-          />
-          <button type="button" disabled={status.kind === 'loading' || props.url.trim() === ''} onClick={props.onImportUrl}>
-            Import
-          </button>
-        </div>
-      )}
       {status.kind === 'loading' && <p className="spinner">Importing…</p>}
       {status.kind === 'ok' && (
         <p className="success">
@@ -92,6 +86,6 @@ export function ImportPanel(props: ImportPanelProps) {
           )}
         </div>
       )}
-    </section>
+    </Card>
   );
 }

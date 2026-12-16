@@ -49,4 +49,14 @@ describe('CollectionExplorer', () => {
     expect(html).toContain('4 operations');
     expect(html.match(/class="collection selected"/g)).toHaveLength(1);
   });
+  it('shows the open title once, a full-width filter, tag counts and a no-match line', () => {
+    const summary = { id: fixtureCollection.id, title: fixtureCollection.title, version: '1', openapiVersion: '3.0.3', operationCount: 2, provenance: fixtureCollection.provenance };
+    const html = renderToStaticMarkup(<CollectionExplorer collections={[summary]} collection={fixtureCollection} filter="" onFilterChange={noop} onSelect={noop} />);
+    expect(html).not.toContain('class="collection-name"');
+    expect(html.match(/>FALLBACK Charge-like</g)).toHaveLength(1);
+    expect(html).toContain('class="search"');
+    expect(html).toContain('placeholder="Filter operations"');
+    expect(html).toContain('<summary>stations (1)</summary>');
+    expect(renderToStaticMarkup(<CollectionExplorer collection={fixtureCollection} filter="zzz" onFilterChange={noop} onSelect={noop} />)).toContain('No operations match');
+  });
 });

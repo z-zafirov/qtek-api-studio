@@ -62,6 +62,7 @@ describe('ThemeToggle', () => {
     const html = renderToStaticMarkup(<ThemeToggle />);
     expect(html).toMatch(/^<button type="button"/);
     expect(html).toContain(`aria-label="${label}"`);
+    expect(html).toContain(`title="${label}"`);
     expect(html).toContain(`aria-pressed="${pressed}"`);
     expect(html).toContain('<svg');
     expect(html).toContain(`<span>${text}</span>`);
