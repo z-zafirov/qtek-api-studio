@@ -1,17 +1,20 @@
-import type {
-  ApiCollection,
-  ApiRequest,
-  Assertion,
-  GenerateTestsRequest,
-  GenerateTestsResponse,
-  TestCategory,
-  ApiOperation,
-  CollectionSummary,
-  CredentialRefSummary,
-  EnvironmentSummary,
-  ExecuteRequest,
-  ExecutionResult,
-  ImportResponse,
+import {
+  MAX_CASES_PER_RUN,
+  type ApiCollection,
+  type ApiRequest,
+  type Assertion,
+  type GenerateTestsRequest,
+  type GenerateTestsResponse,
+  type TestCategory,
+  type ApiOperation,
+  type CollectionSummary,
+  type CredentialRefSummary,
+  type EnvironmentSummary,
+  type ExecuteRequest,
+  type ExecutionResult,
+  type ImportResponse,
+  type RunTestsRequest,
+  type TestRunDetail,
 } from '@studio/contracts';
 import type { ClientError } from '../api/studio-client.js';
 
@@ -44,6 +47,12 @@ export type DesignState =
   | { kind: 'result'; response: GenerateTestsResponse }
   | { kind: 'error'; error: ClientError };
 
+export type RunState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'result'; run: TestRunDetail }
+  | { kind: 'error'; error: ClientError };
+
 export const ALL_TEST_CATEGORIES: readonly TestCategory[] = ['positive', 'negative', 'boundary', 'pairwise'];
 
 export interface StudioState {
@@ -66,6 +75,14 @@ export interface StudioState {
   design: DesignState;
   /** Token of the test generation in flight; 0 when none (selection changes invalidate it). */
   designToken: number;
+  /** Ids of the generated cases the user ticked; always empty right after a generate (nothing is auto-selected). */
+  selectedCaseIds: string[];
+  /** Ids of `requiresReview` cases the user accepted with "Mark reviewed". */
+  reviewedCaseIds: string[];
+  includeIntentionalFailure: boolean;
+  run: RunState;
+  /** Token of the run in flight; 0 when none. */
+  runToken: number;
 }
 
 export const initialStudioState: StudioState = {
@@ -82,6 +99,11 @@ export const initialStudioState: StudioState = {
   designCategories: [...ALL_TEST_CATEGORIES],
   design: { kind: 'idle' },
   designToken: 0,
+  selectedCaseIds: [],
+  reviewedCaseIds: [],
+  includeIntentionalFailure: false,
+  run: { kind: 'idle' },
+  runToken: 0,
 };
 
 export type StudioAction =
@@ -105,7 +127,13 @@ export type StudioAction =
   | { type: 'design-category-toggled'; category: TestCategory }
   | { type: 'design-started'; token: number }
   | { type: 'design-succeeded'; token: number; response: GenerateTestsResponse }
-  | { type: 'design-failed'; token: number; error: ClientError };
+  | { type: 'design-failed'; token: number; error: ClientError }
+  | { type: 'case-toggled'; caseId: string }
+  | { type: 'case-reviewed'; caseId: string }
+  | { type: 'intentional-failure-toggled' }
+  | { type: 'run-started'; token: number }
+  | { type: 'run-succeeded'; token: number; run: TestRunDetail }
+  | { type: 'run-failed'; token: number; error: ClientError };
 
 const enabledEnvironments = (environments: readonly EnvironmentSummary[]): EnvironmentSummary[] =>
   environments.filter((e) => e.status === 'enabled');
@@ -201,6 +229,25 @@ export function toGenerateRequest(state: StudioState): GenerateTestsRequest | un
   return { collectionId: state.activeCollection.id, operationId: state.selectedOperationId, environmentId, categories: state.designCategories };
 }
 
+/** Undefined unless a design result exists, at least one case is selected and the run limit holds. */
+export function toRunRequest(state: StudioState): RunTestsRequest | undefined {
+  if (state.design.kind !== 'result') return undefined;
+  const { response } = state.design;
+  const cases = response.cases.filter((c) => state.selectedCaseIds.includes(c.id));
+  if (cases.length === 0 || state.selectedCaseIds.length + (state.includeIntentionalFailure ? 1 : 0) > MAX_CASES_PER_RUN) return undefined;
+  return {
+    collectionId: response.collectionId,
+    environmentId: response.environmentId,
+    cases: cases.map((c) => ({ ...c, reviewed: state.reviewedCaseIds.includes(c.id) })),
+    includeIntentionalFailure: state.includeIntentionalFailure,
+  };
+}
+
+/** `2/3 (66.7%)`, or an explicit n/a when there is no executed verdict to divide by. */
+export function formatRatio(numerator: number, denominator: number, value: number | null): string {
+  return value === null ? 'n/a (0 executed verdicts)' : `${numerator}/${denominator} (${(value * 100).toFixed(1)}%)`;
+}
+
 /** One line for the preview table, e.g. `GET /api/stations?page_size=101`. */
 export function requestSummary(operation: ApiOperation, req: ApiRequest): string {
   const path = operation.path.replace(/\{([^}]+)\}/g, (token, name: string) => {
@@ -240,6 +287,13 @@ export function selectedOperation(state: StudioState): ApiOperation | undefined 
   return state.activeCollection?.operations.find((o) => o.id === state.selectedOperationId);
 }
 
+/** Selection, review and demo flag belong to one design result and go with it. */
+const noCaseSelection = (): Pick<StudioState, 'selectedCaseIds' | 'reviewedCaseIds' | 'includeIntentionalFailure'> => ({
+  selectedCaseIds: [],
+  reviewedCaseIds: [],
+  includeIntentionalFailure: false,
+});
+
 function withoutSelection(state: StudioState): StudioState {
   const next = { ...state };
   delete next.selectedOperationId;
@@ -276,9 +330,12 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const { collection, warnings } = action.response;
       return {
         ...withoutSelection(state),
+        ...noCaseSelection(),
         executeToken: 0,
         design: { kind: 'idle' },
         designToken: 0,
+        run: { kind: 'idle' },
+        runToken: 0,
         activeCollection: collection,
         collections: [
           ...state.collections.filter((c) => c.id !== collection.id),
@@ -310,9 +367,12 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       if (action.token !== state.loadToken) return state;
       return {
         ...withoutSelection(state),
+        ...noCaseSelection(),
         executeToken: 0,
         design: { kind: 'idle' },
         designToken: 0,
+        run: { kind: 'idle' },
+        runToken: 0,
         activeCollection: action.collection,
         execution: { kind: 'idle' },
         filter: '',
@@ -329,6 +389,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         executeToken: 0,
         design: { kind: 'idle' },
         designToken: 0,
+        ...noCaseSelection(),
       };
     }
     case 'draft-changed': {
@@ -336,7 +397,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const next = { ...state, draft: { ...state.draft, ...action.patch } };
       // A design result names the environment it was generated for, and an in-flight one must not land after a switch.
       const environmentChanged = action.patch.environmentId !== undefined && action.patch.environmentId !== state.draft.environmentId;
-      return environmentChanged ? { ...next, design: { kind: 'idle' }, designToken: 0 } : next;
+      return environmentChanged ? { ...next, design: { kind: 'idle' }, designToken: 0, ...noCaseSelection() } : next;
     }
     case 'param-changed':
       return state.draft === undefined
@@ -355,13 +416,32 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         ...state,
         design: { kind: 'idle' },
         designToken: 0,
+        ...noCaseSelection(),
         designCategories: ALL_TEST_CATEGORIES.filter((c) => (c === action.category ? !state.designCategories.includes(c) : state.designCategories.includes(c))),
       };
     case 'design-started':
       return { ...state, designToken: action.token, design: { kind: 'loading' } };
     case 'design-succeeded':
-      return action.token !== state.designToken ? state : { ...state, design: { kind: 'result', response: action.response } };
+      return action.token !== state.designToken ? state : { ...state, ...noCaseSelection(), design: { kind: 'result', response: action.response } };
     case 'design-failed':
       return action.token !== state.designToken ? state : { ...state, design: { kind: 'error', error: action.error } };
+    case 'case-toggled': {
+      if (state.design.kind !== 'result' || !state.design.response.cases.some((c) => c.id === action.caseId)) return state;
+      const selected = state.selectedCaseIds.includes(action.caseId);
+      return { ...state, selectedCaseIds: selected ? state.selectedCaseIds.filter((id) => id !== action.caseId) : [...state.selectedCaseIds, action.caseId] };
+    }
+    case 'case-reviewed': {
+      const found = state.design.kind === 'result' ? state.design.response.cases.find((c) => c.id === action.caseId) : undefined;
+      if (found === undefined || !found.requiresReview || state.reviewedCaseIds.includes(action.caseId)) return state;
+      return { ...state, reviewedCaseIds: [...state.reviewedCaseIds, action.caseId] };
+    }
+    case 'intentional-failure-toggled':
+      return { ...state, includeIntentionalFailure: !state.includeIntentionalFailure };
+    case 'run-started':
+      return { ...state, runToken: action.token, run: { kind: 'loading' } };
+    case 'run-succeeded':
+      return action.token !== state.runToken ? state : { ...state, run: { kind: 'result', run: action.run } };
+    case 'run-failed':
+      return action.token !== state.runToken ? state : { ...state, run: { kind: 'error', error: action.error } };
   }
 }

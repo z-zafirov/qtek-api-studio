@@ -1,7 +1,10 @@
-import type { ApiCollection, ApiOperation, EnvironmentSummary, GenerateTestsResponse } from '@studio/contracts';
+import { MAX_CASES_PER_RUN, type ApiCollection, type ApiOperation, type EnvironmentSummary, type GenerateTestsResponse } from '@studio/contracts';
 import { describe, expect, it } from 'vitest';
+import { generateResponse, runDetail } from '../components/fixtures.js';
 import {
   bodyJsonError,
+  formatRatio,
+  toRunRequest,
   defaultEnvironmentId,
   draftFromOperation,
   groupOperations,
@@ -252,5 +255,94 @@ describe('test design state', () => {
     expect(assertionSummary({ type: 'schema', schema: {} })).toBe('schema (no dialect)');
     expect(assertionSummary({ type: 'json-exists', path: '/a' })).toBe('exists /a');
     expect(assertionSummary({ type: 'json-equals', path: '/a', expected: 1 })).toBe('/a = 1');
+  });
+});
+
+describe('run state', () => {
+  const [needsReview, plain] = generateResponse.cases as [(typeof generateResponse.cases)[number], (typeof generateResponse.cases)[number]];
+  const designed = (): StudioState => {
+    const base: StudioState = { ...initialStudioState, environments: envs, loadToken: 1 };
+    const imported = studioReducer(base, { type: 'import-succeeded', token: 1, response: { collection: collection(), warnings: [] } });
+    const selected = studioReducer(imported, { type: 'operation-selected', operationId: 'getStation' });
+    const started = studioReducer(selected, { type: 'design-started', token: 5 });
+    return studioReducer(started, { type: 'design-succeeded', token: 5, response: generateResponse });
+  };
+  const toggled = (s: StudioState, ...ids: string[]): StudioState => ids.reduce((acc, caseId) => studioReducer(acc, { type: 'case-toggled', caseId }), s);
+
+  it('selection is empty after design-succeeded (also for a live environment)', () => {
+    const regenerated = studioReducer(studioReducer(toggled(designed(), plain.id), { type: 'design-started', token: 6 }), { type: 'design-succeeded', token: 6, response: { ...generateResponse, environmentId: 'charge-demo' } });
+    expect(regenerated.selectedCaseIds).toEqual([]);
+    expect(regenerated.reviewedCaseIds).toEqual([]);
+    expect(designed().selectedCaseIds).toEqual([]);
+  });
+  it('case-toggled adds/removes only ids of the current design', () => {
+    const one = toggled(designed(), plain.id);
+    expect(one.selectedCaseIds).toEqual([plain.id]);
+    expect(toggled(one, plain.id).selectedCaseIds).toEqual([]);
+    expect(toggled(designed(), 'tc_unknown').selectedCaseIds).toEqual([]);
+    expect(studioReducer(initialStudioState, { type: 'case-toggled', caseId: plain.id }).selectedCaseIds).toEqual([]);
+  });
+  it('case-reviewed only affects requiresReview cases', () => {
+    const reviewed = studioReducer(designed(), { type: 'case-reviewed', caseId: needsReview.id });
+    expect(reviewed.reviewedCaseIds).toEqual([needsReview.id]);
+    expect(studioReducer(reviewed, { type: 'case-reviewed', caseId: needsReview.id }).reviewedCaseIds).toEqual([needsReview.id]);
+    expect(studioReducer(designed(), { type: 'case-reviewed', caseId: plain.id }).reviewedCaseIds).toEqual([]);
+    expect(studioReducer(designed(), { type: 'case-reviewed', caseId: 'tc_unknown' }).reviewedCaseIds).toEqual([]);
+  });
+  it('toggles the intentional-failure demo', () => {
+    const on = studioReducer(designed(), { type: 'intentional-failure-toggled' });
+    expect(on.includeIntentionalFailure).toBe(true);
+    expect(studioReducer(on, { type: 'intentional-failure-toggled' }).includeIntentionalFailure).toBe(false);
+  });
+  it('selection, review and demo reset with design (operation-selected, collection-opened, env change, category toggle)', () => {
+    const dirty = studioReducer(studioReducer(toggled(designed(), plain.id, needsReview.id), { type: 'case-reviewed', caseId: needsReview.id }), { type: 'intentional-failure-toggled' });
+    expect(dirty).toMatchObject({ selectedCaseIds: [plain.id, needsReview.id], reviewedCaseIds: [needsReview.id], includeIntentionalFailure: true });
+    const cleared = { selectedCaseIds: [], reviewedCaseIds: [], includeIntentionalFailure: false };
+    expect(studioReducer(dirty, { type: 'operation-selected', operationId: 'getStation' })).toMatchObject(cleared);
+    expect(studioReducer({ ...dirty, loadToken: 2 }, { type: 'collection-opened', token: 2, collection: dirty.activeCollection as ApiCollection })).toMatchObject(cleared);
+    expect(studioReducer({ ...dirty, loadToken: 2 }, { type: 'import-succeeded', token: 2, response: { collection: dirty.activeCollection as ApiCollection, warnings: [] } })).toMatchObject(cleared);
+    expect(studioReducer(dirty, { type: 'draft-changed', patch: { environmentId: 'charge-demo' } })).toMatchObject(cleared);
+    expect(studioReducer(dirty, { type: 'design-category-toggled', category: 'negative' })).toMatchObject(cleared);
+    expect(studioReducer(dirty, { type: 'draft-changed', patch: { environmentId: 'charge-fallback' } })).toMatchObject({ selectedCaseIds: [plain.id, needsReview.id] });
+  });
+  it('toRunRequest is undefined with no selection and over the limit; otherwise includes reviewed flags in response order', () => {
+    expect(toRunRequest(designed())).toBeUndefined();
+    expect(toRunRequest(initialStudioState)).toBeUndefined();
+    const ready = studioReducer(toggled(designed(), plain.id, needsReview.id), { type: 'case-reviewed', caseId: needsReview.id });
+    expect(toRunRequest(ready)).toEqual({
+      collectionId: generateResponse.collectionId,
+      environmentId: generateResponse.environmentId,
+      cases: [
+        { ...needsReview, reviewed: true },
+        { ...plain, reviewed: false },
+      ],
+      includeIntentionalFailure: false,
+    });
+    const over = { ...ready, selectedCaseIds: Array.from({ length: MAX_CASES_PER_RUN }, (_v, i) => `x${i}`), includeIntentionalFailure: true };
+    expect(toRunRequest(over)).toBeUndefined();
+    expect(toRunRequest({ ...ready, includeIntentionalFailure: true })?.includeIntentionalFailure).toBe(true);
+  });
+  it('moves through loading, result and failure, and drops stale run results by token', () => {
+    const started = studioReducer(designed(), { type: 'run-started', token: 9 });
+    expect(started.run).toEqual({ kind: 'loading' });
+    expect(started.runToken).toBe(9);
+    expect(studioReducer(started, { type: 'run-succeeded', token: 8, run: runDetail }).run).toEqual({ kind: 'loading' });
+    expect(studioReducer(started, { type: 'run-succeeded', token: 9, run: runDetail }).run).toEqual({ kind: 'result', run: runDetail });
+    expect(studioReducer(started, { type: 'run-failed', token: 8, error: { code: 'X', message: 'm' } }).run).toEqual({ kind: 'loading' });
+    expect(studioReducer(started, { type: 'run-failed', token: 9, error: { code: 'RUN_IN_PROGRESS', message: 'm' } }).run).toMatchObject({ kind: 'error' });
+  });
+  it('keeps the last run while browsing operations, and clears it on import or open', () => {
+    const done = studioReducer(studioReducer(designed(), { type: 'run-started', token: 9 }), { type: 'run-succeeded', token: 9, run: runDetail });
+    expect(studioReducer(done, { type: 'operation-selected', operationId: 'getStation' }).run).toEqual({ kind: 'result', run: runDetail });
+    const opened = studioReducer({ ...done, loadToken: 2 }, { type: 'collection-opened', token: 2, collection: done.activeCollection as ApiCollection });
+    expect(opened.run).toEqual({ kind: 'idle' });
+    const inFlight = studioReducer({ ...designed(), loadToken: 2 }, { type: 'run-started', token: 9 });
+    const reopened = studioReducer(inFlight, { type: 'collection-opened', token: 2, collection: inFlight.activeCollection as ApiCollection });
+    expect(studioReducer(reopened, { type: 'run-succeeded', token: 9, run: runDetail }).run).toEqual({ kind: 'idle' });
+  });
+  it('formatRatio shows n/a for a null value', () => {
+    expect(formatRatio(2, 3, 2 / 3)).toBe('2/3 (66.7%)');
+    expect(formatRatio(1, 1, 1)).toBe('1/1 (100.0%)');
+    expect(formatRatio(0, 0, null)).toBe('n/a (0 executed verdicts)');
   });
 });

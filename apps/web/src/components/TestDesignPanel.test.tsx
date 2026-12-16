@@ -16,6 +16,15 @@ const render = ({ withoutOperation = false, ...over }: Over = {}): string =>
       design={{ kind: 'idle' }}
       onToggleCategory={() => undefined}
       onGenerate={() => undefined}
+      selectedCaseIds={[]}
+      reviewedCaseIds={[]}
+      includeIntentionalFailure={false}
+      canRun={false}
+      running={false}
+      onToggleCase={() => undefined}
+      onMarkReviewed={() => undefined}
+      onToggleIntentionalFailure={() => undefined}
+      onRun={() => undefined}
       {...over}
     />,
   );
@@ -28,10 +37,33 @@ describe('TestDesignPanel', () => {
     expect(html).toContain('Select an operation');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Generate<\/button>/);
   });
-  it('states that nothing executes and offers no run control', () => {
+  it('explains that only selected cases run', () => {
     const html = render({ design: result() });
-    expect(html).toContain('Preview only — nothing executes in W2');
-    expect(html).not.toMatch(/Run|Execute/);
+    expect(html).toContain('Only selected cases run, one at a time. Unreviewed cases are skipped.');
+    expect(html).not.toContain('nothing executes');
+  });
+  it('renders one case checkbox per case plus the demo checkbox', () => {
+    const html = render({ design: result(), selectedCaseIds: ['tc_fedcba9876543210'] });
+    expect(html).toContain('aria-label="Select tc_0123456789abcdef"');
+    expect(html).toContain('aria-label="Select tc_fedcba9876543210"');
+    // 4 category boxes + 2 case boxes + the demo box
+    expect(html.match(/type="checkbox"/g)).toHaveLength(7);
+    expect(html).toContain('Add CH-07 intentional failure (demo, not a Charge defect)');
+    expect(html.match(/checked=""/g)).toHaveLength(4 + 1);
+    expect(render({ design: result(), includeIntentionalFailure: true }).match(/checked=""/g)).toHaveLength(4 + 1);
+  });
+  it('Mark reviewed button only for unreviewed requiresReview cases; Reviewed badge after', () => {
+    const before = render({ design: result() });
+    expect(before.match(/>Mark reviewed</g)).toHaveLength(1);
+    expect(before).not.toContain('Reviewed<');
+    const after = render({ design: result(), reviewedCaseIds: ['tc_0123456789abcdef'] });
+    expect(after).not.toContain('>Mark reviewed<');
+    expect(after).toContain('<span class="badge live">Reviewed</span>');
+  });
+  it('Run button shows the count and is disabled when canRun is false or running', () => {
+    expect(render({ design: result(), canRun: false, selectedCaseIds: [] })).toMatch(/<button[^>]*disabled=""[^>]*>Run selected \(0\)<\/button>/);
+    expect(render({ design: result(), canRun: true, selectedCaseIds: ['a', 'b'] })).toMatch(/<button(?![^>]*disabled)[^>]*>Run selected \(2\)<\/button>/);
+    expect(render({ design: result(), canRun: true, running: true, selectedCaseIds: ['a'] })).toMatch(/<button[^>]*disabled=""[^>]*>Run selected \(1\)<\/button>/);
   });
   it('reflects the selected categories in the checkboxes', () => {
     const html = render({ categories: ['positive', 'pairwise'] });

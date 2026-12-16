@@ -1,4 +1,4 @@
-import type { ApiCollection, ApiOperation, GenerateTestsResponse } from '@studio/contracts';
+import type { ApiCollection, ApiOperation, GenerateTestsResponse, TestRunDetail, TestRunResult } from '@studio/contracts';
 
 export const param = (name: string, location: 'path' | 'query' | 'header', over: Record<string, unknown> = {}) => ({
   name,
@@ -89,4 +89,87 @@ export const generateResponse: GenerateTestsResponse = {
     missing: [],
   },
   truncated: false,
+};
+
+const runResult = (over: Partial<TestRunResult> & Pick<TestRunResult, 'testCaseId' | 'verdict'>): TestRunResult => ({
+  operationId: 'getStation',
+  category: 'positive',
+  method: 'GET',
+  path: '/fallback/v1/stations/{stationId}',
+  reviewed: false,
+  intentionalFailure: false,
+  durationMs: 3.2,
+  assertionResults: [],
+  ...over,
+});
+const evidence = { method: 'GET' as const, url: 'http://127.0.0.1:4010/fallback/v1/stations', statusCode: 200, contentType: 'application/json', safeHeaders: {}, bodyKind: 'json' as const };
+
+/** One result of each verdict plus the labelled CH-07 demo row. FALLBACK data. */
+export const runDetail: TestRunDetail = {
+  id: 'run_0123456789abcdef',
+  results: [
+    runResult({
+      testCaseId: 'tc_pass',
+      verdict: 'passed',
+      statusCode: 200,
+      evidence,
+      assertionResults: [
+        { type: 'status', passed: true, message: 'Status is 200' },
+        { type: 'schema', passed: true, message: 'Body matches the schema' },
+      ],
+    }),
+    runResult({
+      testCaseId: 'tc_fail',
+      verdict: 'failed',
+      statusCode: 500,
+      evidence: { ...evidence, statusCode: 500 },
+      assertionResults: [{ type: 'status', passed: false, message: 'Expected status 200, got 500' }],
+    }),
+    runResult({ testCaseId: 'tc_error', verdict: 'error', errorCode: 'VALIDATION_FAILED', message: 'Invalid path parameter value', reviewed: true }),
+    runResult({ testCaseId: 'tc_skip', verdict: 'skipped', skipReason: 'not-reviewed', message: 'Case needs review and was not marked reviewed', durationMs: 0 }),
+    runResult({
+      testCaseId: 'tc_demo',
+      verdict: 'failed',
+      intentionalFailure: true,
+      statusCode: 200,
+      evidence,
+      assertionResults: [{ type: 'status', passed: false, message: 'Expected status 418, got 200' }],
+    }),
+  ],
+  passed: 1,
+  failed: 2,
+  errors: 1,
+  skipped: 1,
+  collectionId: 'col_1',
+  environmentId: 'charge-fallback',
+  status: 'completed',
+  startedAt: '2026-12-16T10:00:00.000Z',
+  finishedAt: '2026-12-16T10:00:01.000Z',
+  durationMs: 41.5,
+  limits: { maxCases: 20, runTimeoutMs: 60_000, retries: 0, sequential: true },
+  report: {
+    counts: { passed: 1, failed: 2, errors: 1, skipped: 1, total: 5 },
+    passRate: { numerator: 1, denominator: 4, value: 0.25 },
+    failedTests: 2,
+    failedAssertions: 2,
+    intentionalFailures: 1,
+    durationMs: 41.5,
+    timedOut: false,
+    operationCoverage: {
+      executed: 1,
+      imported: 2,
+      value: 0.5,
+      executedOperationIds: ['getStation'],
+      scope: 'collection-imported-operations',
+      scopeLabel: 'Unique operations with an HTTP response / all 2 operations imported in collection "FALLBACK Charge-like"',
+    },
+    dataSource: { kind: 'fallback', label: 'FALLBACK — synthetic local fixture, not Charge (Charge-like synthetic FALLBACK (local))', environmentId: 'charge-fallback', environmentLabel: 'Charge-like synthetic FALLBACK (local)' },
+    specSource: 'synthetic',
+  },
+};
+
+export const timedOutRunDetail: TestRunDetail = {
+  ...runDetail,
+  status: 'timed-out',
+  report: { ...runDetail.report, timedOut: true },
 };

@@ -39,3 +39,10 @@ header { display: flex; justify-content: space-between; align-items: center; fle
 .test-table { border-collapse: collapse; width: 100%; font-size: 0.85rem; margin: 0.5rem 0; }
 .test-table th, .test-table td { border: 1px solid #d5dae3; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
 .test-design .warnings { margin: 0.5rem 0; }
+
+.verdict { font-weight: 600; text-transform: uppercase; font-size: 0.8rem; }
+.verdict.passed { color: #067647; }
+.verdict.failed, .verdict.error { color: #b42318; }
+.verdict.skipped { color: #b54708; }
+.badge.demo { background: #fde7c2; }
+.panel.run-summary { grid-column: 1 / -1; overflow-x: auto; }
