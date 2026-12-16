@@ -5,19 +5,86 @@ import { z } from 'zod';
 export const HttpMethodSchema = z.enum(['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']);
 export type HttpMethod = z.infer<typeof HttpMethodSchema>;
 
+/** JSON-safe, server-bounded schema fragment (cycles and excess depth are replaced by markers). */
+export const JsonSchemaValueSchema = z.unknown();
+
+export const ParameterLocationSchema = z.enum(['path', 'query', 'header', 'cookie']);
+export type ParameterLocation = z.infer<typeof ParameterLocationSchema>;
+
+export const ParameterSerializationSchema = z.object({
+  style: z.string(),
+  explode: z.boolean(),
+  supported: z.boolean(),
+});
+export type ParameterSerialization = z.infer<typeof ParameterSerializationSchema>;
+
+export const ParameterDefinitionSchema = z.object({
+  name: z.string(),
+  in: ParameterLocationSchema,
+  required: z.boolean().default(false),
+  description: z.string().optional(),
+  deprecated: z.boolean().default(false),
+  schema: JsonSchemaValueSchema.optional(),
+  example: z.unknown().optional(),
+  examples: z.record(z.string(), z.unknown()).optional(),
+  // Conservative default: a parameter that never went through the generator cannot be executed silently.
+  serialization: ParameterSerializationSchema.default({ style: 'form', explode: true, supported: false }),
+});
+export type ParameterDefinition = z.infer<typeof ParameterDefinitionSchema>;
+
+export const MediaTypeDefinitionSchema = z.object({
+  schema: JsonSchemaValueSchema.optional(),
+  example: z.unknown().optional(),
+  examples: z.record(z.string(), z.unknown()).optional(),
+});
+export type MediaTypeDefinition = z.infer<typeof MediaTypeDefinitionSchema>;
+
+export const RequestSchemaSchema = z.object({
+  required: z.boolean().default(false),
+  description: z.string().optional(),
+  content: z.record(z.string(), MediaTypeDefinitionSchema),
+});
+export type RequestSchema = z.infer<typeof RequestSchemaSchema>;
+
+export const ResponseSchemaSchema = z.object({
+  /** '200' | '4XX' | 'default' */
+  statusCode: z.string(),
+  description: z.string().optional(),
+  content: z.record(z.string(), MediaTypeDefinitionSchema),
+});
+export type ResponseSchema = z.infer<typeof ResponseSchemaSchema>;
+
+export const SecuritySchemeSummarySchema = z.object({
+  name: z.string(),
+  type: z.enum(['http', 'apiKey', 'oauth2', 'openIdConnect', 'mutualTLS']),
+  scheme: z.string().optional(),
+  bearerFormat: z.string().optional(),
+  in: z.enum(['query', 'header', 'cookie']).optional(),
+  paramName: z.string().optional(),
+  description: z.string().optional(),
+});
+export type SecuritySchemeSummary = z.infer<typeof SecuritySchemeSummarySchema>;
+
+/** AND within `schemes`, OR across the array of requirements. */
+export const SecurityRequirementSchema = z.object({
+  schemes: z.array(z.object({ name: z.string(), scopes: z.array(z.string()) })),
+});
+export type SecurityRequirement = z.infer<typeof SecurityRequirementSchema>;
+
 export const ApiOperationSchema = z.object({
   id: z.string(),
+  originalOperationId: z.string().optional(),
   method: HttpMethodSchema,
   path: z.string(),
-  parameters: z.array(
-    z.object({
-      name: z.string(),
-      in: z.enum(['path', 'query', 'header']),
-      required: z.boolean().optional(),
-    }),
-  ),
-  requestSchema: z.unknown().optional(),
-  responses: z.record(z.string(), z.unknown()),
+  summary: z.string().optional(),
+  description: z.string().optional(),
+  tags: z.array(z.string()).default([]),
+  deprecated: z.boolean().default(false),
+  security: z.array(SecurityRequirementSchema).default([]),
+  requiresAuth: z.boolean().default(false),
+  parameters: z.array(ParameterDefinitionSchema),
+  requestSchema: RequestSchemaSchema.optional(),
+  responses: z.record(z.string(), ResponseSchemaSchema),
 });
 export type ApiOperation = z.infer<typeof ApiOperationSchema>;
 
@@ -82,3 +149,66 @@ export type TestRun = z.infer<typeof TestRunSchema>;
 
 export const CredentialRefSummarySchema = z.object({ id: z.string(), label: z.string() }).strict();
 export type CredentialRefSummary = z.infer<typeof CredentialRefSummarySchema>;
+
+const boundedRecord = z
+  .record(z.string().min(1).max(128), z.string().max(2048))
+  .refine((r) => Object.keys(r).length <= 50, 'At most 50 entries');
+
+/** W4 serializable request model: method and path are resolved from the stored operation, never from the client. */
+export const ExecuteRequestSchema = ApiRequestSchema.extend({
+  collectionId: z.string(),
+  pathParams: boundedRecord,
+  queryParams: boundedRecord,
+  headers: boundedRecord.refine((r) => Object.keys(r).length <= 30, 'At most 30 headers'),
+}).strict();
+export type ExecuteRequest = z.infer<typeof ExecuteRequestSchema>;
+
+export const ResolvedRequestSchema = z.object({
+  method: HttpMethodSchema,
+  pathTemplate: z.string(),
+  /** Final URL; never contains credentials. */
+  url: z.string(),
+  environmentId: z.string(),
+  pathParams: z.record(z.string(), z.string()),
+  queryParams: z.record(z.string(), z.string()),
+  /** Safe user headers only; the injected credential header is never included. */
+  headers: z.record(z.string(), z.string()),
+  body: z.unknown().optional(),
+  credentialRef: z.string().optional(),
+});
+export type ResolvedRequest = z.infer<typeof ResolvedRequestSchema>;
+
+export const ResponseBodySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('json'), value: z.unknown() }),
+  z.object({ kind: z.literal('text'), value: z.string() }),
+  z.object({ kind: z.literal('empty') }),
+  z.object({ kind: z.literal('binary'), bytes: z.number().int().nonnegative() }),
+]);
+export type ResponseBody = z.infer<typeof ResponseBodySchema>;
+
+export const ExecutionResultSchema = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.literal('response'),
+    request: ResolvedRequestSchema,
+    statusCode: z.number().int(),
+    statusText: z.string(),
+    durationMs: z.number().nonnegative(),
+    contentType: z.string().nullable(),
+    safeHeaders: z.record(z.string(), z.string()),
+    body: ResponseBodySchema,
+    redirectBlocked: z.object({ location: z.string().nullable() }).optional(),
+  }),
+  z.object({
+    outcome: z.literal('transport-error'),
+    request: ResolvedRequestSchema,
+    durationMs: z.number().nonnegative(),
+    error: z.object({
+      code: z.enum(['TIMEOUT', 'CONNECTION_FAILED', 'RESPONSE_TOO_LARGE', 'TLS_ERROR']),
+      message: z.string(),
+    }),
+  }),
+]);
+export type ExecutionResult = z.infer<typeof ExecutionResultSchema>;
+
+export const CredentialListResponseSchema = z.object({ credentials: z.array(CredentialRefSummarySchema) }).strict();
+export type CredentialListResponse = z.infer<typeof CredentialListResponseSchema>;

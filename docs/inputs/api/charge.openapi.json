@@ -1,0 +1,1311 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "QACraft Charge API",
+    "description": "\nCentral system of a fictional EV charging network, built for the QACraft\nweb service testing course.\n\n## What is here\n\n* **Stations** in 4 countries (BG, DE, NO, US) with local timezones and currencies.\n* **Tariffs** per country: off-peak and peak price per kWh in the local currency.\n* **Charging sessions** with a state machine: `charging -> completed` (invalid\n  transitions return 409).\n* **Receipts** issued automatically when a session stops.\n\n## Authentication\n\n* **Drivers** use a bearer token from `POST /auth/token` (expires after 2 hours).\n  Each driver may charge only in their allowed countries.\n* **Staff** (`ops`, `admin`) use HTTP Basic auth. Station management requires\n  staff; deleting stations requires the admin role.\n\n## Representations\n\nStations, tariffs, sessions and receipts are served as **JSON or XML** from the\nsame endpoints: send `Accept: application/xml` or append `?format=xml`.\n\n## Resetting\n\n`POST /admin/reset` (admin) restores the initial training dataset at any time.\n",
+    "contact": {
+      "name": "QACraft course",
+      "url": "https://qacraft.org/"
+    },
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/auth/token": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Issue a driver bearer token",
+        "description": "Exchanges a driver username/password for a short-lived bearer token (default lifetime: 2 hours). Pass it on subsequent requests as `Authorization: Bearer <token>`. Staff accounts (admin, ops) use HTTP Basic auth instead and cannot obtain tokens here.",
+        "operationId": "create_token_auth_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown user or wrong password"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stations": {
+      "get": {
+        "tags": [
+          "stations"
+        ],
+        "summary": "List stations",
+        "description": "Public endpoint. Returns a paginated list of charging stations, optionally filtered by country and status. Supports content negotiation: send `Accept: application/xml` (or add `?format=xml`) to receive the XML representation.",
+        "operationId": "list_stations_api_stations_get",
+        "parameters": [
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by ISO country code, e.g. BG",
+              "title": "Country"
+            },
+            "description": "Filter by ISO country code, e.g. BG"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by status: available | occupied | offline | maintenance",
+              "title": "Status"
+            },
+            "description": "Filter by status: available | occupied | offline | maintenance"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Page number, starting from 1",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Page number, starting from 1"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Items per page (max 100)",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Items per page (max 100)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "items": [
+                    {
+                      "id": 1,
+                      "name": "Sofia Mall Garage",
+                      "country": "BG",
+                      "city": "Sofia",
+                      "timezone": "Europe/Sofia",
+                      "status": "available",
+                      "max_power_kw": 50,
+                      "connector_type": "CCS2",
+                      "created_at": "2026-10-12T08:00:00"
+                    }
+                  ],
+                  "page": 1,
+                  "page_size": 20,
+                  "total": 12
+                }
+              },
+              "application/xml": {
+                "example": "<stations page=\"1\" page_size=\"20\" total=\"12\"><station><id>1</id><name>Sofia Mall Garage</name>...</station></stations>"
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "stations"
+        ],
+        "summary": "Create a station",
+        "description": "Operator or admin only (HTTP Basic auth).",
+        "operationId": "create_station_api_stations_post",
+        "security": [
+          {
+            "HTTPBasic": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Basic credentials"
+          },
+          "422": {
+            "description": "Validation error in the request body"
+          }
+        }
+      }
+    },
+    "/api/stations/{station_id}": {
+      "get": {
+        "tags": [
+          "stations"
+        ],
+        "summary": "Get a station",
+        "description": "Public endpoint. Returns one station by ID. Supports content negotiation: send `Accept: application/xml` (or add `?format=xml`) to receive the XML representation.",
+        "operationId": "get_station_api_stations__station_id__get",
+        "parameters": [
+          {
+            "name": "station_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Station Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Station not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "stations"
+        ],
+        "summary": "Update a station",
+        "description": "Operator or admin only (HTTP Basic auth). Partial updates are allowed: omitted fields keep their current values.",
+        "operationId": "update_station_api_stations__station_id__put",
+        "security": [
+          {
+            "HTTPBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "station_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Station Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Basic credentials"
+          },
+          "404": {
+            "description": "Station not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "stations"
+        ],
+        "summary": "Delete a station",
+        "description": "Admin only (HTTP Basic auth). Operators receive 403. Stations with recorded charging sessions cannot be deleted (409).",
+        "operationId": "delete_station_api_stations__station_id__delete",
+        "security": [
+          {
+            "HTTPBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "station_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Station Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Station deleted"
+          },
+          "401": {
+            "description": "Missing or invalid Basic credentials"
+          },
+          "403": {
+            "description": "Authenticated, but not an admin"
+          },
+          "404": {
+            "description": "Station not found"
+          },
+          "409": {
+            "description": "Station has charging sessions and cannot be deleted"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tariffs": {
+      "get": {
+        "tags": [
+          "tariffs"
+        ],
+        "summary": "List tariffs",
+        "description": "Public endpoint. One tariff per country: an off-peak and a peak price per kWh in the local currency. The peak window is expressed in local hours at the station (e.g. 8-20 means 08:00-19:59 local time). Supports `Accept: application/xml` and `?format=xml`.",
+        "operationId": "list_tariffs_api_tariffs_get",
+        "parameters": [
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by ISO country code",
+              "title": "Country"
+            },
+            "description": "Filter by ISO country code"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Start a charging session",
+        "description": "Driver only (Bearer token). Starts charging at the given station. The station must be `available` and located in one of the driver's allowed countries. A driver can run only one active session at a time. While the session is active the station status becomes `occupied`.",
+        "operationId": "start_session_api_sessions_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional unique key making retries of this request safe: a retry with the same key must not start a second session.",
+              "title": "Idempotency-Key"
+            },
+            "description": "Optional unique key making retries of this request safe: a retry with the same key must not start a second session."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "id": 1,
+                  "station_id": 1,
+                  "driver": "driver_maria",
+                  "status": "charging",
+                  "started_at": "2026-10-12T10:00:00"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "403": {
+            "description": "Station is outside the driver's allowed countries"
+          },
+          "404": {
+            "description": "Station not found"
+          },
+          "409": {
+            "description": "Station is not available, or the driver already has an active session"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "List sessions (history)",
+        "description": "Requires authentication. Drivers (Bearer) see only their own sessions; staff (Basic) see all sessions. Paginated, newest first. Optional filter by status.",
+        "operationId": "list_sessions_api_sessions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "HTTPBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter: pending | charging | completed | faulted",
+              "title": "Status"
+            },
+            "description": "Filter: pending | charging | completed | faulted"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Page number, starting from 1",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Page number, starting from 1"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Items per page (max 100)",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Items per page (max 100)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{session_id}/stop": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Stop a charging session",
+        "description": "Driver only (Bearer token). Only the driver who started the session can stop it. Allowed transition: `charging -> completed`; stopping a session in any other state returns 409. On success the station becomes `available` again and a receipt is issued (kWh x applicable tariff, rounded to 2 decimals in the local currency).",
+        "operationId": "stop_session_api_sessions__session_id__stop_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SessionStop"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session completed; response contains the session and its receipt",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "403": {
+            "description": "The session belongs to another driver"
+          },
+          "404": {
+            "description": "Session not found"
+          },
+          "409": {
+            "description": "Invalid state transition (session is not charging)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{session_id}": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Get a session",
+        "description": "Drivers can read only their own sessions; staff can read any session.",
+        "operationId": "get_session_api_sessions__session_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "HTTPBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The session belongs to another driver"
+          },
+          "404": {
+            "description": "Session not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "List receipts",
+        "description": "Requires authentication. Drivers (Bearer) see receipts for their own sessions; staff (Basic) see all receipts. A receipt is issued automatically when a charging session is stopped: kWh x the tariff price applicable at that moment, in the station's local currency.",
+        "operationId": "list_receipts_api_receipts_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "HTTPBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Page number, starting from 1",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Page number, starting from 1"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Items per page (max 100)",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Items per page (max 100)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/{receipt_id}": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Get a receipt",
+        "description": "Drivers can read only receipts for their own sessions.",
+        "operationId": "get_receipt_api_receipts__receipt_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "HTTPBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Receipt Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The receipt belongs to another driver"
+          },
+          "404": {
+            "description": "Receipt not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/reset": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reset to seed data",
+        "description": "Admin only (HTTP Basic auth). Deletes all data (stations, sessions, receipts, tokens) and reloads the initial training dataset: 12 stations in 4 countries, 3 drivers, 4 tariffs. Issued bearer tokens become invalid. Intended to give every course participant a clean start.",
+        "operationId": "reset_admin_reset_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Reset Admin Reset Post"
+                },
+                "example": {
+                  "status": "reset",
+                  "stations": 12,
+                  "drivers": 3
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Basic credentials"
+          },
+          "403": {
+            "description": "Authenticated, but not an admin"
+          }
+        },
+        "security": [
+          {
+            "HTTPBasic": []
+          }
+        ]
+      }
+    },
+    "/soap": {
+      "get": {
+        "tags": [
+          "soap"
+        ],
+        "summary": "SOAP endpoint info / WSDL",
+        "description": "With a `?wsdl` (or `?WSDL`) query parameter returns the WSDL 1.1 contract of QACraftChargeSoapService; without it returns a short plain-text hint. SOAP requests are POST-ed to this same URL.",
+        "operationId": "soap_get_soap_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "soap"
+        ],
+        "summary": "SOAP operations (GetStation, ListStations)",
+        "description": "Accepts SOAP 1.1/1.2 envelopes (`text/xml` or `application/soap+xml`). Supported operations: `GetStation` (stationId) and `ListStations` (optional country filter). Errors are returned as `soap:Fault`.",
+        "operationId": "soap_post_soap_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/soap/wsdl": {
+      "get": {
+        "tags": [
+          "soap"
+        ],
+        "summary": "WSDL document",
+        "description": "Alias of `GET /soap?wsdl`: the WSDL 1.1 contract of QACraftChargeSoapService.",
+        "operationId": "soap_wsdl_soap_wsdl_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Health check",
+        "description": "Returns 200 when the service and its database are reachable.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "SessionCreate": {
+        "properties": {
+          "station_id": {
+            "type": "integer",
+            "title": "Station Id",
+            "description": "ID of the station to start charging at"
+          }
+        },
+        "type": "object",
+        "required": [
+          "station_id"
+        ],
+        "title": "SessionCreate",
+        "examples": [
+          {
+            "station_id": 1
+          }
+        ]
+      },
+      "SessionStop": {
+        "properties": {
+          "kwh": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000,
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kwh",
+            "description": "Energy delivered in kWh. If omitted, it is estimated from the elapsed time and the station's maximum power."
+          }
+        },
+        "type": "object",
+        "title": "SessionStop",
+        "examples": [
+          {
+            "kwh": 18.5
+          }
+        ]
+      },
+      "StationCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Human readable station name"
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 2,
+            "minLength": 2,
+            "title": "Country",
+            "description": "ISO 3166-1 alpha-2 code, e.g. BG"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "City"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "description": "IANA timezone of the physical location, e.g. Europe/Sofia"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "available | occupied | offline | maintenance",
+            "default": "available"
+          },
+          "max_power_kw": {
+            "type": "number",
+            "maximum": 400,
+            "exclusiveMinimum": 0,
+            "title": "Max Power Kw",
+            "description": "Maximum charging power in kW"
+          },
+          "connector_type": {
+            "type": "string",
+            "title": "Connector Type",
+            "description": "CCS2 | CCS1 | Type2 | CHAdeMO",
+            "default": "CCS2"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "country",
+          "city",
+          "timezone",
+          "max_power_kw"
+        ],
+        "title": "StationCreate",
+        "examples": [
+          {
+            "city": "Sofia",
+            "connector_type": "CCS2",
+            "country": "BG",
+            "max_power_kw": 150,
+            "name": "Sofia Tech Park",
+            "status": "available",
+            "timezone": "Europe/Sofia"
+          }
+        ]
+      },
+      "StationUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "available | occupied | offline | maintenance"
+          },
+          "max_power_kw": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 400,
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Power Kw"
+          },
+          "connector_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Type"
+          }
+        },
+        "type": "object",
+        "title": "StationUpdate",
+        "examples": [
+          {
+            "status": "maintenance"
+          }
+        ]
+      },
+      "TokenRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "description": "Driver username, e.g. driver_maria"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password",
+            "description": "Driver password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "TokenRequest",
+        "examples": [
+          {
+            "password": "***",
+            "username": "driver_maria"
+          }
+        ]
+      },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token",
+            "description": "Opaque bearer token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "Bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "description": "Token lifetime in seconds (default 2 hours)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in"
+        ],
+        "title": "TokenResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBasic": {
+        "type": "http",
+        "scheme": "basic"
+      },
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Token issuing for driver accounts."
+    },
+    {
+      "name": "stations",
+      "description": "Charging stations: public reads, staff-only writes."
+    },
+    {
+      "name": "tariffs",
+      "description": "Per-country prices with peak/off-peak windows."
+    },
+    {
+      "name": "sessions",
+      "description": "Charging session lifecycle: start, stop, history."
+    },
+    {
+      "name": "receipts",
+      "description": "Amounts charged for completed sessions."
+    },
+    {
+      "name": "admin",
+      "description": "Operations endpoints for the course instructor."
+    },
+    {
+      "name": "soap",
+      "description": "SOAP 1.1 facade over stations (WSDL at /soap?wsdl)."
+    },
+    {
+      "name": "service",
+      "description": "Health and service metadata."
+    }
+  ]
+}

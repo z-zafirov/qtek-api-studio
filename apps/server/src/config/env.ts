@@ -4,6 +4,7 @@ export interface ServerConfig {
   host: string;
   port: number;
   aiMode: 'disabled' | 'mock';
+  chargeDemoEnabled: boolean;
 }
 
 export class ConfigError extends Error {
@@ -39,6 +40,13 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     }
   }
 
+  let chargeDemoEnabled = false;
+  const rawCharge = env['CHARGE_DEMO_ENABLED'];
+  if (rawCharge !== undefined && rawCharge !== '') {
+    if (rawCharge === 'true') chargeDemoEnabled = true;
+    else if (rawCharge !== 'false') issues.push('CHARGE_DEMO_ENABLED must be true or false');
+  }
+
   if (issues.length > 0) throw new ConfigError(issues);
-  return { host, port, aiMode };
+  return { host, port, aiMode, chargeDemoEnabled };
 }

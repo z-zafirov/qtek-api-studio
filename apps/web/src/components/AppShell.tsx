@@ -1,8 +1,16 @@
+import type { ReactNode } from 'react';
 import type { HealthState } from '../api/health-client.js';
 
-const PANELS = ['Collections', 'Request / Response', 'Test Design', 'Run Summary', 'AI Assistant'] as const;
+const FUTURE_PANELS = ['Test Design', 'Run Summary', 'AI Assistant'] as const;
 
-export function AppShell({ health }: { health: HealthState | { kind: 'loading' } }) {
+export interface AppShellProps {
+  health: HealthState | { kind: 'loading' };
+  importPanel?: ReactNode;
+  explorer?: ReactNode;
+  workspace?: ReactNode;
+}
+
+export function AppShell({ health, importPanel, explorer, workspace }: AppShellProps) {
   const backend =
     health.kind === 'ok'
       ? `Backend: OK v${health.health.version}`
@@ -25,14 +33,29 @@ export function AppShell({ health }: { health: HealthState | { kind: 'loading' }
           )}
         </div>
       </header>
-      <main className="panels">
-        {PANELS.map((title) => (
+      {importPanel}
+      <main className="layout">
+        {explorer ?? (
+          <section className="panel explorer">
+            <h2>Collections</h2>
+          </section>
+        )}
+        <div className="workspace">
+          {workspace ?? (
+            <section className="panel">
+              <h2>Request / Response</h2>
+            </section>
+          )}
+        </div>
+      </main>
+      <div className="panels">
+        {FUTURE_PANELS.map((title) => (
           <section key={title} className="panel">
             <h2>{title}</h2>
             <p>Not implemented in W0</p>
           </section>
         ))}
-      </main>
+      </div>
     </div>
   );
 }

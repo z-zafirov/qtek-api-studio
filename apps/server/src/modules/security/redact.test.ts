@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest';
+import { REDACTED, redactJson, redactText } from './redact.js';
+
+const secret = ['s3', 'cr', 'et-value-', '42'].join('');
+
+describe('redact', () => {
+  it('masks sensitive keys case-insensitively, including nested arrays', () => {
+    const out = redactJson({ Token: 'a', nested: [{ PASSWORD: 'b', ok: 1 }], 'Set-Cookie': 'c' }, []);
+    expect(out).toEqual({ Token: REDACTED, nested: [{ PASSWORD: REDACTED, ok: 1 }], 'Set-Cookie': REDACTED });
+  });
+  it('removes secret values from strings in text and JSON', () => {
+    expect(redactText(`a ${secret} b ${secret}`, [secret])).toBe('a [REDACTED] b [REDACTED]');
+    expect(redactJson({ echo: [`x${secret}`] }, [secret])).toEqual({ echo: ['x[REDACTED]'] });
+  });
+  it('redacts secrets inside object keys and keeps __proto__ keys', () => {
+    const out = redactJson(JSON.parse(`{"Bearer ${secret}": 1, "__proto__": 2}`), [secret]) as Record<string, unknown>;
+    expect(Object.keys(out)).toEqual(['Bearer [REDACTED]', '__proto__']);
+    expect(Object.getOwnPropertyDescriptor(out, '__proto__')?.value).toBe(2);
+  });
+  it('ignores empty secrets', () => {
+    expect(redactText('abc', [''])).toBe('abc');
+  });
+});

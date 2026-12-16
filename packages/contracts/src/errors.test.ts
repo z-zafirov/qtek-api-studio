@@ -10,6 +10,18 @@ describe('ErrorEnvelopeSchema', () => {
       }).success,
     ).toBe(true);
   });
+  it.each([
+    'SPEC_INVALID',
+    'SPEC_UNSUPPORTED_VERSION',
+    'EXTERNAL_REF_BLOCKED',
+    'SPEC_DISCOVERY_FAILED',
+    'UPSTREAM_FETCH_FAILED',
+    'UNKNOWN_ENVIRONMENT',
+    'CREDENTIAL_UNAVAILABLE',
+    'UNSUPPORTED_SERIALIZATION',
+  ])('accepts the W1 code %s', (code) => {
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
+  });
   it('rejects an unknown code', () => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'BOOM', message: 'x' } }).success).toBe(false);
   });

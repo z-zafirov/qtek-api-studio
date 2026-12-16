@@ -13,8 +13,16 @@ export const TargetConfigSchema = z
     origin: z.string().optional(),
     allowedMethods: z.array(MethodSchema).default(['GET']),
     notes: z.string().optional(),
+    allowPrivateNetwork: z.boolean().optional(),
   })
   .superRefine((target, ctx) => {
+    if (target.allowPrivateNetwork === true && target.verification !== 'synthetic-fallback') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['allowPrivateNetwork'],
+        message: 'allowPrivateNetwork is only permitted for synthetic-fallback targets',
+      });
+    }
     if (target.status === 'enabled') {
       if (target.origin === undefined) {
         ctx.addIssue({ code: 'custom', path: ['origin'], message: 'An enabled target requires an origin' });
@@ -61,3 +69,20 @@ export const TargetRegistrySchema = z.array(TargetConfigSchema).superRefine((tar
 });
 
 export type TargetSummary = Pick<TargetConfig, 'id' | 'label' | 'status' | 'verification'>;
+
+export const EnvironmentSummarySchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    status: z.enum(['enabled', 'disabled']),
+    verification: TargetVerificationSchema,
+    /** `offline` exactly when the target is a synthetic FALLBACK. */
+    mode: z.enum(['live', 'offline']),
+    origin: z.string().optional(),
+    allowedMethods: z.array(MethodSchema),
+  })
+  .strict();
+export type EnvironmentSummary = z.infer<typeof EnvironmentSummarySchema>;
+
+export const EnvironmentListResponseSchema = z.object({ environments: z.array(EnvironmentSummarySchema) }).strict();
+export type EnvironmentListResponse = z.infer<typeof EnvironmentListResponseSchema>;
