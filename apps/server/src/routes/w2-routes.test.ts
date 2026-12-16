@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { startTestServer, type TestServer } from '../test-utils/start-test-server.js';
 
-const config = { host: '127.0.0.1', port: 0, aiMode: 'disabled', chargeDemoEnabled: false } as const;
+const config = { host: '127.0.0.1', port: 0, chargeDemoEnabled: false } as const;
 const fixtureText = readFileSync(new URL('../../../../fixtures/fallback/charge-like.openapi.json', import.meta.url), 'utf8');
 const fallbackEnv: TargetConfig = {
   id: 'charge-fallback',

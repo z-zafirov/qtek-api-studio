@@ -1,7 +1,4 @@
 import {
-  AiAssistResponseSchema,
-  AiContextPreviewResponseSchema,
-  AiStatusResponseSchema,
   ErrorEnvelopeSchema,
   ExecutionResultSchema,
   ExportPlaywrightResponseSchema,
@@ -15,17 +12,17 @@ import {
 } from '@studio/contracts';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { inspect } from 'node:util';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
 import { createFallbackApp } from '../fallback/fallback-app.js';
-import { createMockProvider, type AiProvider } from '../modules/ai/provider.js';
 import type { CredentialStore } from '../modules/security/credentials.js';
 import { startTestServer, type TestServer } from '../test-utils/start-test-server.js';
 
 // Built at runtime: never a literal next to a sensitive key (check:secrets).
 const canary = ['w5', '-can', 'ary-', randomUUID()].join('');
-/** Planted in spec text only (descriptions, examples, defaults): user data that must still never reach a provider. */
+/** Planted in spec text only (descriptions, examples, defaults): user data that must still never be logged. */
 const specCanary = ['w5', '-spec', 'ary-', randomUUID()].join('');
 const store: CredentialStore = { listRefs: () => [{ id: 'ref1', label: 'Test credential' }], has: (ref) => ref === 'ref1' };
 const envId = 'local-target';
@@ -67,17 +64,8 @@ let collectionId = '';
 let ops: Record<string, string> = {};
 const cases: Record<string, TestCase> = {};
 let run: TestRunDetail;
-const payloads: string[] = [];
 
-const recordingMock: AiProvider = {
-  ...createMockProvider(),
-  complete: (req, signal) => {
-    payloads.push(JSON.stringify(req));
-    return createMockProvider().complete(req, signal);
-  },
-};
-
-const appConfig = (aiMode: 'mock' | 'disabled') => ({ host: '127.0.0.1', port: 0, aiMode, chargeDemoEnabled: false }) as const;
+const appConfig = { host: '127.0.0.1', port: 0, chargeDemoEnabled: false } as const;
 const post = (path: string, body: unknown, base = studio.baseUrl): Promise<Response> =>
   fetch(`${base}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 async function expectError(res: Response, status: number, code: string) {
@@ -100,7 +88,6 @@ const runBody = (list: TestCase[], reviewed: boolean) => ({
   environmentId: envId,
   cases: list.map((c): RunCaseInput => ({ ...c, reviewed })),
 });
-const coverageReq = (name: string) => ({ action: 'coverage-suggestions', collectionId, operationId: ops[name], environmentId: envId });
 
 async function importSpec(content: string) {
   return ImportResponseSchema.parse(await (await post('/openapi/import', { source: 'file', filename: 'w5.json', content })).json());
@@ -161,7 +148,7 @@ beforeAll(async () => {
   ];
   studio = await startTestServer(
     createApp({
-      config: appConfig('mock'),
+      config: appConfig,
       registry,
       specSources: [],
       credentialStore: store,
@@ -180,7 +167,6 @@ beforeAll(async () => {
         ],
       },
       credentialResolver: () => ({ scheme: 'bearer', value: canary }),
-      ai: { provider: recordingMock },
     }),
   );
 
@@ -205,7 +191,6 @@ beforeEach(() => {
   hits = 0;
   redirectHits = 0;
   seenAuth = [];
-  payloads.length = 0;
 });
 
 describe('G7 canary', () => {
@@ -244,31 +229,6 @@ describe('G7 canary', () => {
     expect(ExportPlaywrightResponseSchema.parse(JSON.parse(text)).source).not.toContain(canary);
     expect(text).not.toContain(canary);
   });
-
-  it('canary is absent from the AI context, the AI responses and every provider payload', async () => {
-    const failed = run.results.find((r) => r.path === '/broken');
-    const requests = [
-      { action: 'failure-analysis', runId: run.id, testCaseId: failed?.testCaseId },
-      coverageReq('getSecure'),
-      coverageReq('getLeaky'),
-    ];
-    const texts: string[] = [];
-    for (const req of requests) {
-      const preview = await post('/ai/context', req);
-      texts.push(await preview.clone().text());
-      const previewContext = AiContextPreviewResponseSchema.parse(await preview.json()).context;
-      const assist = await post('/ai/assist', req);
-      texts.push(await assist.clone().text());
-      const out = AiAssistResponseSchema.parse(await assist.json());
-      expect(out.context).toEqual(previewContext);
-      expect(JSON.parse(payloads.at(-1) ?? '{}')).toEqual({ action: req.action, context: out.context });
-    }
-    expect(payloads).toHaveLength(3);
-    for (const text of [...texts, ...payloads]) {
-      expect(text).not.toContain(canary);
-      expect(text).not.toContain(specCanary);
-    }
-  });
 });
 
 describe('G7 egress', () => {
@@ -302,118 +262,19 @@ describe('G7 egress', () => {
   });
 });
 
-describe('provider modes over the route', () => {
-  const appWith = (aiMode: 'mock' | 'disabled', ai: NonNullable<Parameters<typeof createApp>[0]['ai']>) =>
-    startTestServer(createApp({ config: appConfig(aiMode), registry, specSources: [], ai }));
-  const coverageOn = async (server: TestServer) => {
-    const imported = ImportResponseSchema.parse(await (await post('/openapi/import', { source: 'file', filename: 'w5.json', content: spec }, server.baseUrl)).json());
-    const operation = imported.collection.operations.find((o) => o.originalOperationId === 'getLeaky');
-    return { action: 'coverage-suggestions', collectionId: imported.collection.id, operationId: operation?.id, environmentId: envId };
-  };
-
-  it('an unavailable provider fails closed: 503 AI_UNAVAILABLE, no summary, no mock output, no error text', async () => {
-    const rejecting: AiProvider = { ...createMockProvider(), id: 'rejecting', complete: () => Promise.reject(new Error(`down ${canary}`)) };
-    const hanging: AiProvider = { ...createMockProvider(), id: 'hanging', complete: () => new Promise<unknown>(() => undefined) };
-    for (const [provider, timeoutMs] of [[rejecting, undefined], [hanging, 50]] as const) {
-      const server = await appWith('mock', { provider, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
-      try {
-        const res = await post('/ai/assist', await coverageOn(server), server.baseUrl);
-        const text = await res.text();
-        expect(res.status).toBe(503);
-        expect(ErrorEnvelopeSchema.parse(JSON.parse(text)).error.code).toBe('AI_UNAVAILABLE');
-        expect(text).not.toContain('summary');
-        expect(text).not.toContain('MOCK');
-        expect(text).not.toContain(canary);
-      } finally {
-        await server.close();
-      }
-    }
-  });
-
-  it('disabled mode answers with a structured error, and the preview still works', async () => {
-    const server = await appWith('disabled', { provider: null });
-    try {
-      expect(AiStatusResponseSchema.parse(await (await fetch(`${server.baseUrl}/api/ai/status`)).json())).toMatchObject({ mode: 'disabled', label: 'DISABLED', available: false });
-      const req = await coverageOn(server);
-      await expectError(await post('/ai/assist', req, server.baseUrl), 503, 'AI_DISABLED');
-      const preview = await post('/ai/context', req, server.baseUrl);
-      expect(preview.status).toBe(200);
-      expect(AiContextPreviewResponseSchema.parse(await preview.json())).toMatchObject({ mode: 'disabled', label: 'DISABLED' });
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('the status shows the actual mode: mock, labelled MOCK', async () => {
-    const status = AiStatusResponseSchema.parse(await (await fetch(`${studio.baseUrl}/api/ai/status`)).json());
-    expect(status).toMatchObject({ mode: 'mock', label: 'MOCK', available: true, provider: { id: 'mock' } });
-    expect(status.limitations.join(' ')).toContain('not produced by an AI model');
-  });
-
-  it('rejects invalid proposals with a visible reason that never echoes the proposal values', async () => {
-    const good = { id: 'x', operationId: '', category: 'positive', request: { operationId: '', environmentId: envId, pathParams: {}, queryParams: {}, headers: {} }, assertions: [{ type: 'status', expected: 200 }], requiresReview: false, rationale: 'r' };
-    const server = await appWith('mock', {
-      provider: {
-        ...createMockProvider(),
-        complete: (req) => {
-          const operationId = req.context.kind === 'coverage-suggestions' ? req.context.operation.operationId : '';
-          const withOp = { ...good, operationId, request: { ...good.request, operationId } };
-          return Promise.resolve({
-            summary: 's',
-            suggestions: [],
-            proposedTests: [
-              withOp,
-              { ...withOp, operationId: canary },
-              { ...withOp, request: { ...withOp.request, queryParams: { [canary]: 5 } } },
-              { ...withOp, category: canary },
-              { ...withOp, [canary]: 1, rationale: 7 },
-            ],
-          });
-        },
-      },
-    });
-    try {
-      const req = await coverageOn(server);
-      const res = await post('/ai/assist', req, server.baseUrl);
-      const text = await res.text();
-      expect(res.status).toBe(200);
-      const out = AiAssistResponseSchema.parse(JSON.parse(text));
-      expect(out.proposedTests).toHaveLength(1);
-      expect(out.rejected.map((r) => r.index)).toEqual([1, 2, 3, 4]);
-      expect(out.rejected.every((r) => r.reason.length > 0)).toBe(true);
-      expect(text).not.toContain(canary);
-    } finally {
-      await server.close();
-    }
-  });
-});
-
 describe('G8: explicit review before execution', () => {
-  it('assist sends nothing; an unreviewed proposal is skipped with zero hits; a reviewed one runs once; a tampered one is refused', async () => {
-    const assist = AiAssistResponseSchema.parse(await (await post('/ai/assist', coverageReq('getLeaky'))).json());
+  it('a case that needs review, sent without the review flag, is skipped as not-reviewed and never reaches the target', async () => {
+    const fixture = readFileSync(new URL('../../../../fixtures/fallback/charge-like.openapi.json', import.meta.url), 'utf8');
+    const imported = await importSpec(fixture);
+    const operationId = imported.collection.operations.find((o) => o.originalOperationId === 'getStation')?.id;
+    const out = GenerateTestsResponseSchema.parse(
+      await (await post('/tests/generate', { collectionId: imported.collection.id, operationId, categories: ['positive'], environmentId: envId })).json(),
+    );
+    const gated = out.cases[0] as TestCase;
+    expect(gated.requiresReview).toBe(true);
+    const res = await post('/tests/run', { collectionId: imported.collection.id, environmentId: envId, cases: [gated] });
+    expect(TestRunDetailSchema.parse(await res.json()).results[0]).toMatchObject({ verdict: 'skipped', skipReason: 'not-reviewed', reviewed: false });
     expect(hits).toBe(0);
-    const proposal = assist.proposedTests[0] as TestCase;
-    expect(proposal).toMatchObject({ requiresReview: true });
-    expect(proposal.id).toMatch(/^ai_[0-9a-f]{16}$/);
-
-    const unreviewed = TestRunDetailSchema.parse(await (await post('/tests/run', runBody([proposal], false))).json());
-    expect(unreviewed.results[0]).toMatchObject({ verdict: 'skipped', skipReason: 'not-reviewed' });
-    expect(hits).toBe(0);
-
-    const exportedUnreviewed = ExportPlaywrightResponseSchema.parse(await (await post('/export/playwright', runBody([proposal], false))).json());
-    expect(exportedUnreviewed.cases[0]).toMatchObject({ status: 'skipped', reason: 'not-reviewed' });
-    const exportedReviewed = ExportPlaywrightResponseSchema.parse(await (await post('/export/playwright', runBody([proposal], true))).json());
-    expect(exportedReviewed.cases[0]).toMatchObject({ status: 'exported' });
-    expect(hits).toBe(0);
-
-    const reviewed = TestRunDetailSchema.parse(await (await post('/tests/run', runBody([proposal], true))).json());
-    expect(reviewed.results[0]).toMatchObject({ verdict: 'passed', reviewed: true });
-    expect(hits).toBe(1);
-
-    const tampered = { ...proposal, assertions: [{ type: 'status' as const, expected: 201 }] };
-    const err = await expectError(await post('/tests/run', runBody([tampered], true)), 400, 'VALIDATION_FAILED');
-    expect(err.details?.[0]?.path).toBe('cases.0');
-    expect(hits).toBe(1);
   });
 });
 

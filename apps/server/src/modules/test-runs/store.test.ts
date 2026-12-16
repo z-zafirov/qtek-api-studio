@@ -22,6 +22,15 @@ describe('createRunStore', () => {
     expect(store.get(run(2).id)).toBeDefined();
     expect(store.get(run(21).id)).toBeDefined();
   });
+  it('lists newest first, as copies, without evicted runs', () => {
+    const store = createRunStore(2);
+    expect(store.list()).toEqual([]);
+    for (let i = 1; i <= 3; i += 1) store.save(run(i));
+    const listed = store.list();
+    expect(listed.map((r) => r.id)).toEqual([run(3).id, run(2).id]);
+    if (listed[0] !== undefined) listed[0].passed = 99;
+    expect(store.get(run(3).id)?.passed).toBe(3);
+  });
   it('returns undefined for an unknown id', () => {
     expect(createRunStore().get('run_ffffffffffffffff')).toBeUndefined();
   });

@@ -24,7 +24,7 @@ const fixtures = fileURLToPath(new URL('../../../../fixtures/fallback/', import.
 const username = `u-${randomBytes(4).toString('hex')}`;
 const password = randomBytes(12).toString('hex');
 const env: NodeJS.ProcessEnv = { FALLBACK_AUTH_USERNAME: username, FALLBACK_AUTH_PASSWORD: password };
-const config = { host: '127.0.0.1', port: 0, aiMode: 'disabled', chargeDemoEnabled: false } as const;
+const config = { host: '127.0.0.1', port: 0, chargeDemoEnabled: false } as const;
 
 let upstream: TestServer;
 let studio: TestServer;

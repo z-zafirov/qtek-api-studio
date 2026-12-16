@@ -5,7 +5,7 @@ import { createApp } from './app.js';
 import { NotImplementedError } from './http/errors.js';
 import { startTestServer, type TestServer } from './test-utils/start-test-server.js';
 
-const config = { host: '127.0.0.1', port: 0, aiMode: 'disabled', chargeDemoEnabled: false } as const;
+const config = { host: '127.0.0.1', port: 0, chargeDemoEnabled: false } as const;
 const fixedNow = new Date('2026-02-03T04:05:06.000Z');
 
 const extra = Router();
@@ -34,7 +34,7 @@ describe('GET /api/health', () => {
     expect(res.headers.get('content-type')).toContain('application/json');
     const body: unknown = await res.json();
     const parsed = HealthResponseSchema.parse(body);
-    expect(parsed.modes).toEqual({ ai: 'disabled', dataSource: 'fallback' });
+    expect(parsed.modes).toEqual({ dataSource: 'fallback' });
     expect(parsed.timestamp).toBe(fixedNow.toISOString());
     expect(Object.keys(parsed as object).sort()).toEqual(['modes', 'service', 'status', 'timestamp', 'version']);
   });

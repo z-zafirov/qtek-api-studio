@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { HealthState } from '../api/health-client.js';
 import type { StudioView } from '../state/studio-state.js';
 import { ThemeToggle } from './ThemeToggle.js';
@@ -12,7 +12,6 @@ export const VIEWS: readonly { view: StudioView; label: string }[] = [
   { view: 'runner', label: 'Test Runner' },
   { view: 'reports', label: 'Reports' },
   { view: 'export', label: 'Playwright Export' },
-  { view: 'ai', label: 'AI Assistant' },
   { view: 'security', label: 'Security & Settings' },
 ];
 
@@ -73,7 +72,6 @@ export function AppShell({ health, view, onNavigate, context, explorer, children
           {health.kind === 'ok' && <Chip text={health.health.modes.dataSource === 'fallback' ? 'Data source: FALLBACK (synthetic)' : 'Data source: live'} />}
           {context?.specLabel !== undefined && <Chip text={`Spec: ${context.specLabel}`} />}
           {environment !== undefined && <Chip text={environment} {...(context?.environmentMode === 'live' ? { className: 'live' } : {})} />}
-          {health.kind === 'ok' && <Chip text={`AI: ${health.health.modes.ai}`} className="ai" />}
           <ThemeToggle />
         </div>
       </header>
@@ -87,21 +85,18 @@ export function AppShell({ health, view, onNavigate, context, explorer, children
           <p className="sidebar-title">WORKSPACE</p>
           <ul>
             {VIEWS.map((item) => (
-              <Fragment key={item.view}>
-                {item.view === 'ai' && <li className="sidebar-divider" role="separator" />}
-                <li>
-                  <button
-                    type="button"
-                    className={`nav-${item.view}`}
-                    title={item.label}
-                    {...(item.view === view ? { 'aria-current': 'page' as const } : {})}
-                    onClick={() => onNavigate(item.view)}
-                  >
-                    <Icon name={item.view} size={18} />
-                    <span className="nav-label">{item.label}</span>
-                  </button>
-                </li>
-              </Fragment>
+              <li key={item.view}>
+                <button
+                  type="button"
+                  className={`nav-${item.view}`}
+                  title={item.label}
+                  {...(item.view === view ? { 'aria-current': 'page' as const } : {})}
+                  onClick={() => onNavigate(item.view)}
+                >
+                  <Icon name={item.view} size={18} />
+                  <span className="nav-label">{item.label}</span>
+                </button>
+              </li>
             ))}
           </ul>
         </nav>

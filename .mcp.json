@@ -1,0 +1,1 @@
+{"mcpServers":{"qtek-studio":{"type":"stdio","command":"npx","args":["tsx","apps/mcp/src/index.ts"],"env":{"STUDIO_URL":"http://127.0.0.1:3001"}}}}

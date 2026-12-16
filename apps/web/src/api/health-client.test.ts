@@ -6,7 +6,7 @@ const body = {
   service: 'secure-ai-api-test-studio',
   version: '0.1.0',
   timestamp: '2026-01-01T00:00:00.000Z',
-  modes: { ai: 'disabled', dataSource: 'fallback' },
+  modes: { dataSource: 'fallback' },
 };
 const json = (b: unknown, status = 200): Response => new Response(JSON.stringify(b), { status });
 

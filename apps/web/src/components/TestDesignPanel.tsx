@@ -8,8 +8,6 @@ export interface TestDesignPanelProps {
   categories: readonly TestCategory[];
   canGenerate: boolean;
   design: StudioState['design'];
-  /** AI proposals the user accepted: same select and review controls as the generated cases. */
-  acceptedProposals?: TestCase[];
   onToggleCategory: (category: TestCategory) => void;
   onGenerate: () => void;
   selectedCaseIds: readonly string[];
@@ -81,9 +79,8 @@ function Pairwise({ report, counts }: { report: NonNullable<GenerateTestsRespons
   );
 }
 
-function CaseTable({ operation, cases, accepted, controls }: { operation: ApiOperation; cases: TestCase[]; accepted: TestCase[]; controls: CaseControls }) {
-  if (cases.length === 0 && accepted.length === 0) return null;
-  const rows = [...cases.map((testCase) => ({ testCase, ai: false })), ...accepted.map((testCase) => ({ testCase, ai: true }))];
+function CaseTable({ operation, cases, controls }: { operation: ApiOperation; cases: TestCase[]; controls: CaseControls }) {
+  if (cases.length === 0) return null;
   return (
     <table className="test-table">
       <thead>
@@ -96,9 +93,9 @@ function CaseTable({ operation, cases, accepted, controls }: { operation: ApiOpe
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ testCase: c, ai }) => (
+        {cases.map((c) => (
           <Fragment key={c.id}>
-            <tr {...(ai ? { className: 'ai-case' } : {})}>
+            <tr>
               <td>
                 <input
                   type="checkbox"
@@ -111,7 +108,6 @@ function CaseTable({ operation, cases, accepted, controls }: { operation: ApiOpe
                 <strong>{caseTitle(c)}</strong>
                 <br />
                 <span className="muted">{`${CATEGORY_LABEL[c.category]} · ${c.id}`}</span>
-                {ai && <> <span className="badge offline">AI proposal</span></>}
               </td>
               <td>{requestSummary(operation, c.request)}</td>
               <td>{c.assertions.length === 0 ? 'none — review' : c.assertions.map(assertionSummary).join(', ')}</td>
@@ -150,14 +146,14 @@ function CaseTable({ operation, cases, accepted, controls }: { operation: ApiOpe
   );
 }
 
-function Result({ operation, response, accepted, controls, executed }: { operation: ApiOperation; response: GenerateTestsResponse; accepted: TestCase[]; controls: CaseControls; executed?: number }) {
+function Result({ operation, response, controls, executed }: { operation: ApiOperation; response: GenerateTestsResponse; controls: CaseControls; executed?: number }) {
   const shown = response.warnings.slice(0, MAX_WARNINGS_SHOWN);
   const hidden = response.warnings.length - shown.length;
   const pairwiseCases = response.cases.filter((c) => c.category === 'pairwise');
   return (
     <>
       <p className="badge">Data: {DATA_LABELS[response.dataClass]}</p>
-      <CaseTable operation={operation} cases={response.cases} accepted={accepted} controls={controls} />
+      <CaseTable operation={operation} cases={response.cases} controls={controls} />
       {response.warnings.length > 0 && (
         <ul className="warnings">
           {shown.map((w) => (
@@ -187,7 +183,6 @@ const caseCount = (n: number): string => `${n} ${n === 1 ? 'case' : 'cases'}`;
 export function TestDesignPanel(props: TestDesignPanelProps) {
   const { operation, design } = props;
   const cases = design.kind === 'result' ? design.response.cases : undefined;
-  const accepted = props.acceptedProposals ?? [];
   return (
     <Card title="Test Design" icon="designer" className="test-design">
       <p className="notice">Only selected cases run, one at a time. Unreviewed cases are skipped. Rule-based generation (deterministic).</p>
@@ -214,12 +209,8 @@ export function TestDesignPanel(props: TestDesignPanelProps) {
           <strong>{design.error.code}</strong>: {design.error.message}
         </div>
       )}
-      {(design.kind === 'result' || accepted.length > 0) && operation !== undefined && (
-        design.kind === 'result' ? (
-          <Result operation={operation} response={design.response} accepted={accepted} controls={props} {...(props.pairwiseExecuted === undefined ? {} : { executed: props.pairwiseExecuted })} />
-        ) : (
-          <CaseTable operation={operation} cases={[]} accepted={accepted} controls={props} />
-        )
+      {design.kind === 'result' && operation !== undefined && (
+        <Result operation={operation} response={design.response} controls={props} {...(props.pairwiseExecuted === undefined ? {} : { executed: props.pairwiseExecuted })} />
       )}
     </Card>
   );

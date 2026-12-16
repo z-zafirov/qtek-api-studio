@@ -2,6 +2,7 @@ import {
   ErrorEnvelopeSchema,
   GenerateTestsResponseSchema,
   ImportResponseSchema,
+  RunListResponseSchema,
   TestRunDetailSchema,
   type RunCaseInput,
   type TargetConfig,
@@ -14,7 +15,7 @@ import { createApp } from '../app.js';
 import { createFallbackApp } from '../fallback/fallback-app.js';
 import { startTestServer, type TestServer } from '../test-utils/start-test-server.js';
 
-const config = { host: '127.0.0.1', port: 0, aiMode: 'disabled', chargeDemoEnabled: false } as const;
+const config = { host: '127.0.0.1', port: 0, chargeDemoEnabled: false } as const;
 const fixtureText = readFileSync(new URL('../../../../fixtures/fallback/charge-like.openapi.json', import.meta.url), 'utf8');
 
 let fallback: TestServer;
@@ -121,6 +122,21 @@ describe('POST /api/tests/run (FALLBACK)', () => {
     const text = JSON.stringify(await (await fetch(`${studio.baseUrl}/api/runs/${created.id}`)).json()).toLowerCase();
     for (const value of ['fictional station alpha', 'fallback-station-001', 'authorization', 'set-cookie']) expect(text).not.toContain(value);
     expect(created.results[0]?.evidence).toMatchObject({ statusCode: 200, bodyKind: 'json' });
+  });
+});
+
+describe('GET /api/runs', () => {
+  it('is empty on a fresh Studio, then lists summaries newest first', async () => {
+    const fresh = await startTestServer(createApp({ config, registry: [], specSources: [] }));
+    expect(await (await fetch(`${fresh.baseUrl}/api/runs`)).json()).toEqual({ runs: [] });
+    await fresh.close();
+    const first = TestRunDetailSchema.parse(await (await post('/tests/run', runBody([cases.listStations]))).json());
+    const second = TestRunDetailSchema.parse(await (await post('/tests/run', runBody([cases.listSessions]))).json());
+    const list = RunListResponseSchema.parse(await (await fetch(`${studio.baseUrl}/api/runs`)).json());
+    expect(list.runs.slice(0, 2).map((r) => r.id)).toEqual([second.id, first.id]);
+    expect(Object.keys(list.runs[0] ?? {}).sort()).toEqual(
+      ['collectionId', 'environmentId', 'errors', 'failed', 'finishedAt', 'id', 'passed', 'skipped', 'startedAt', 'status'],
+    );
   });
 });
 

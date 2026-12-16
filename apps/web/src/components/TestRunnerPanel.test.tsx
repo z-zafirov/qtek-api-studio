@@ -35,7 +35,7 @@ describe('TestRunnerPanel', () => {
     expect(render()).toMatch(/<button(?![^>]*disabled)[^>]*>Run selected \(2\)<\/button>/);
     expect(render({ running: true })).toMatch(/<button[^>]*disabled=""[^>]*>Run selected \(2\)<\/button>/);
   });
-  it('runs a selection made only of accepted AI proposals', () => {
+  it('enables Run for a selection of one case', () => {
     expect(render({ selectedCount: 1 })).toMatch(/<button(?![^>]*disabled)[^>]*>Run selected \(1\)<\/button>/);
   });
   it('shows the error and the last run', () => {

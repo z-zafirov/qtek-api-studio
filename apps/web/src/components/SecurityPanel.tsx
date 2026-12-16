@@ -47,7 +47,8 @@ export function SecurityPanel({ environments, credentials, health }: SecurityPan
         )}
       </Card>
       <Card title="Modes">
-        <p>{health.kind === 'ok' ? `AI mode: ${health.health.modes.ai} · Data source: ${health.health.modes.dataSource}` : 'Backend modes are not available.'}</p>
+        <p>{health.kind === 'ok' ? `Data source: ${health.health.modes.dataSource}` : 'Backend modes are not available.'}</p>
+        <p>In-app AI: none. Claude Code connects through the MCP server (docs/claude-code-mcp.md).</p>
         <p className="muted">Theme preference is the only value stored in the browser.</p>
       </Card>
     </>

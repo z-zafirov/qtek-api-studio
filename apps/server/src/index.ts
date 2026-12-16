@@ -9,7 +9,7 @@ try {
   const authConfig = loadAuthConfig(config.authConfigPath, buildExecutionRegistry(config));
   try {
     await listenOrReject(createApp({ config, authConfig }), config.port, config.host);
-    console.log(`Server listening on http://${config.host}:${config.port} (AI: ${config.aiMode})`);
+    console.log(`Server listening on http://${config.host}:${config.port}`);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code ?? 'UNKNOWN';
     console.error(`Cannot listen on ${config.host}:${config.port}: ${code}`);

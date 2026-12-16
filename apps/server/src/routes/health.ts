@@ -18,7 +18,7 @@ export function createHealthRouter(deps: HealthDeps): Router {
       service: SERVICE_NAME,
       version: APP_VERSION,
       timestamp: deps.now().toISOString(),
-      modes: { ai: deps.config.aiMode, dataSource: anyVerified ? 'live' : 'fallback' },
+      modes: { dataSource: anyVerified ? 'live' : 'fallback' },
     });
     res.json(body);
   });

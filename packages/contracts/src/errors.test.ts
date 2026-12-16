@@ -25,9 +25,6 @@ describe('ErrorEnvelopeSchema', () => {
   it('accepts the W3 code RUN_IN_PROGRESS', () => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'RUN_IN_PROGRESS', message: 'x' } }).success).toBe(true);
   });
-  it.each(['AI_DISABLED', 'AI_UNAVAILABLE', 'AI_OUTPUT_INVALID'])('accepts the W5 code %s', (code) => {
-    expect(ErrorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
-  });
   it.each([
     'AUTHORIZATION_DENIED',
     'CONFIRMATION_REQUIRED',

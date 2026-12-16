@@ -1,4 +1,4 @@
-import { RunIdSchema, RunTestsRequestSchema, TestRunDetailSchema } from '@studio/contracts';
+import { RunIdSchema, RunListResponseSchema, RunTestsRequestSchema, TestRunDetailSchema } from '@studio/contracts';
 import express, { Router } from 'express';
 import { AppError } from '../http/errors.js';
 import type { TestRunner } from '../modules/test-runs/index.js';
@@ -18,6 +18,21 @@ export function createTestRunsRouter(deps: { runner: TestRunner }): Router {
     }
     const run = await deps.runner.startTestRun(parsed.data);
     res.status(201).json(TestRunDetailSchema.parse(run));
+  });
+  router.get('/runs', (_req, res) => {
+    const runs = deps.runner.listRuns().map((r) => ({
+      id: r.id,
+      status: r.status,
+      collectionId: r.collectionId,
+      environmentId: r.environmentId,
+      startedAt: r.startedAt,
+      finishedAt: r.finishedAt,
+      passed: r.passed,
+      failed: r.failed,
+      errors: r.errors,
+      skipped: r.skipped,
+    }));
+    res.json(RunListResponseSchema.parse({ runs }));
   });
   router.get('/runs/:id', (req, res) => {
     const id = RunIdSchema.safeParse(req.params['id']);

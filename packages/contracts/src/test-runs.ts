@@ -142,3 +142,22 @@ export const TestRunDetailSchema = TestRunSchema.extend({
   report: RunReportSchema,
 }).strict();
 export type TestRunDetail = z.infer<typeof TestRunDetailSchema>;
+
+/** `GET /api/runs`: identity, status and counts only; results, report and evidence stay on `/runs/:id`. */
+export const RunSummarySchema = TestRunDetailSchema.pick({
+  status: true,
+  collectionId: true,
+  environmentId: true,
+  startedAt: true,
+  finishedAt: true,
+  passed: true,
+  failed: true,
+  errors: true,
+  skipped: true,
+})
+  .extend({ id: RunIdSchema })
+  .strict();
+export type RunSummary = z.infer<typeof RunSummarySchema>;
+
+export const RunListResponseSchema = z.object({ runs: z.array(RunSummarySchema).max(MAX_STORED_RUNS) }).strict();
+export type RunListResponse = z.infer<typeof RunListResponseSchema>;
