@@ -1,4 +1,4 @@
-import type { ApiOperation, GenerateTestsResponse, TestCategory } from '@studio/contracts';
+import type { ApiOperation, GenerateTestsResponse, TestCase, TestCategory } from '@studio/contracts';
 import { ALL_TEST_CATEGORIES, assertionSummary, requestSummary, type StudioState } from '../state/studio-state.js';
 
 export interface TestDesignPanelProps {
@@ -6,6 +6,8 @@ export interface TestDesignPanelProps {
   categories: readonly TestCategory[];
   canGenerate: boolean;
   design: StudioState['design'];
+  /** AI proposals the user accepted: same select and review controls as the generated cases. */
+  acceptedProposals?: TestCase[];
   onToggleCategory: (category: TestCategory) => void;
   onGenerate: () => void;
   selectedCaseIds: readonly string[];
@@ -65,59 +67,63 @@ function Pairwise({ report }: { report: NonNullable<GenerateTestsResponse['pairw
   );
 }
 
-function Result({ operation, response, controls }: { operation: ApiOperation; response: GenerateTestsResponse; controls: CaseControls }) {
+function CaseTable({ operation, cases, accepted, controls }: { operation: ApiOperation; cases: TestCase[]; accepted: TestCase[]; controls: CaseControls }) {
+  if (cases.length === 0 && accepted.length === 0) return null;
+  const rows = [...cases.map((testCase) => ({ testCase, ai: false })), ...accepted.map((testCase) => ({ testCase, ai: true }))];
+  return (
+    <table className="test-table">
+      <thead>
+        <tr>
+          <th>Run</th>
+          <th>Id</th>
+          <th>Category</th>
+          <th>Request</th>
+          <th>Assertions</th>
+          <th>Review</th>
+          <th>Rationale</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ testCase: c, ai }) => (
+          <tr key={c.id}>
+            <td>
+              <input type="checkbox" aria-label={`Select ${c.id}`} checked={controls.selectedCaseIds.includes(c.id)} onChange={() => controls.onToggleCase(c.id)} />
+            </td>
+            <td>
+              {c.id}
+              {ai && <span className="badge offline">AI proposal</span>}
+            </td>
+            <td>{c.category}</td>
+            <td>{requestSummary(operation, c.request)}</td>
+            <td>{c.assertions.length === 0 ? 'none — review' : c.assertions.map(assertionSummary).join(', ')}</td>
+            <td>
+              {c.requiresReview &&
+                (controls.reviewedCaseIds.includes(c.id) ? (
+                  <span className="badge live">Reviewed</span>
+                ) : (
+                  <>
+                    <span className="badge offline">Needs review</span>{' '}
+                    <button type="button" onClick={() => controls.onMarkReviewed(c.id)}>
+                      Mark reviewed
+                    </button>
+                  </>
+                ))}
+            </td>
+            <td>{c.rationale}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Result({ operation, response, accepted, controls }: { operation: ApiOperation; response: GenerateTestsResponse; accepted: TestCase[]; controls: CaseControls }) {
   const shown = response.warnings.slice(0, MAX_WARNINGS_SHOWN);
   const hidden = response.warnings.length - shown.length;
   return (
     <>
       <p className="badge">Data: {DATA_LABELS[response.dataClass]}</p>
-      {response.cases.length > 0 && (
-        <table className="test-table">
-          <thead>
-            <tr>
-              <th>Run</th>
-              <th>Id</th>
-              <th>Category</th>
-              <th>Request</th>
-              <th>Assertions</th>
-              <th>Review</th>
-              <th>Rationale</th>
-            </tr>
-          </thead>
-          <tbody>
-            {response.cases.map((c) => (
-              <tr key={c.id}>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${c.id}`}
-                    checked={controls.selectedCaseIds.includes(c.id)}
-                    onChange={() => controls.onToggleCase(c.id)}
-                  />
-                </td>
-                <td>{c.id}</td>
-                <td>{c.category}</td>
-                <td>{requestSummary(operation, c.request)}</td>
-                <td>{c.assertions.length === 0 ? 'none — review' : c.assertions.map(assertionSummary).join(', ')}</td>
-                <td>
-                  {c.requiresReview &&
-                    (controls.reviewedCaseIds.includes(c.id) ? (
-                      <span className="badge live">Reviewed</span>
-                    ) : (
-                      <>
-                        <span className="badge offline">Needs review</span>{' '}
-                        <button type="button" onClick={() => controls.onMarkReviewed(c.id)}>
-                          Mark reviewed
-                        </button>
-                      </>
-                    ))}
-                </td>
-                <td>{c.rationale}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <CaseTable operation={operation} cases={response.cases} accepted={accepted} controls={controls} />
       {response.warnings.length > 0 && (
         <ul className="warnings">
           {shown.map((w) => (
@@ -135,6 +141,7 @@ function Result({ operation, response, controls }: { operation: ApiOperation; re
 
 export function TestDesignPanel(props: TestDesignPanelProps) {
   const { operation, design } = props;
+  const accepted = props.acceptedProposals ?? [];
   return (
     <section className="panel test-design">
       <h2>Test Design</h2>
@@ -159,9 +166,13 @@ export function TestDesignPanel(props: TestDesignPanelProps) {
           <strong>{design.error.code}</strong>: {design.error.message}
         </div>
       )}
-      {design.kind === 'result' && operation !== undefined && (
+      {(design.kind === 'result' || accepted.length > 0) && operation !== undefined && (
         <>
-          <Result operation={operation} response={design.response} controls={props} />
+          {design.kind === 'result' ? (
+            <Result operation={operation} response={design.response} accepted={accepted} controls={props} />
+          ) : (
+            <CaseTable operation={operation} cases={[]} accepted={accepted} controls={props} />
+          )}
           <div className="row">
             <label>
               <input type="checkbox" checked={props.includeIntentionalFailure} onChange={props.onToggleIntentionalFailure} /> Add CH-07 intentional failure (demo, not a Charge defect)

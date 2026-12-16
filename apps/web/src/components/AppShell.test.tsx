@@ -27,18 +27,23 @@ describe('AppShell', () => {
   it('shows the loading state', () => {
     expect(renderToStaticMarkup(<AppShell health={{ kind: 'loading' }} />)).toContain('Backend: checking…');
   });
-  it('renders the workspace slots and the future placeholder panel', () => {
+  it('renders the workspace slots and the default AI panel', () => {
     const html = renderToStaticMarkup(<AppShell health={ok} importPanel={<p>IMPORT</p>} explorer={<p>EXPLORER</p>} workspace={<p>WORK</p>} testDesign={<p>DESIGN</p>} />);
     for (const h of ['IMPORT', 'EXPLORER', 'WORK', 'DESIGN', 'Run Summary', 'AI Assistant']) {
       expect(html).toContain(h);
     }
-    expect(html.match(/Not implemented in W0/g)).toHaveLength(1);
+    expect(html).toContain('AI mode loading…');
+    expect(html).not.toContain('Not implemented in W0');
   });
   it('renders the runSummary slot instead of the placeholder', () => {
     const html = renderToStaticMarkup(<AppShell health={ok} runSummary={<p>RUNS</p>} />);
     expect(html).toContain('RUNS');
     expect(html).not.toContain('<h2>Run Summary</h2>');
-    expect(html.match(/Not implemented in W0/g)).toHaveLength(1);
+  });
+  it('renders the aiPanel slot instead of the default AI section', () => {
+    const html = renderToStaticMarkup(<AppShell health={ok} aiPanel={<p>AIPANEL</p>} />);
+    expect(html).toContain('AIPANEL');
+    expect(html).not.toContain('AI mode loading…');
   });
   it('falls back to empty panels without slots', () => {
     const html = renderToStaticMarkup(<AppShell health={ok} />);

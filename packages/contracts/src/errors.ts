@@ -17,6 +17,9 @@ export const ErrorCodeSchema = z.enum([
   'CREDENTIAL_UNAVAILABLE',
   'UNSUPPORTED_SERIALIZATION',
   'RUN_IN_PROGRESS',
+  'AI_DISABLED',
+  'AI_UNAVAILABLE',
+  'AI_OUTPUT_INVALID',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 
