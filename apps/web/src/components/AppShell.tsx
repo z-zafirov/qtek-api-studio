@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { HealthState } from '../api/health-client.js';
 
-const FUTURE_PANELS = ['Run Summary', 'AI Assistant'] as const;
+const FUTURE_PANELS = ['AI Assistant'] as const;
 
 export interface AppShellProps {
   health: HealthState | { kind: 'loading' };
@@ -9,9 +9,10 @@ export interface AppShellProps {
   explorer?: ReactNode;
   workspace?: ReactNode;
   testDesign?: ReactNode;
+  runSummary?: ReactNode;
 }
 
-export function AppShell({ health, importPanel, explorer, workspace, testDesign }: AppShellProps) {
+export function AppShell({ health, importPanel, explorer, workspace, testDesign, runSummary }: AppShellProps) {
   const backend =
     health.kind === 'ok'
       ? `Backend: OK v${health.health.version}`
@@ -53,6 +54,11 @@ export function AppShell({ health, importPanel, explorer, workspace, testDesign 
         {testDesign ?? (
           <section className="panel">
             <h2>Test Design</h2>
+          </section>
+        )}
+        {runSummary ?? (
+          <section className="panel">
+            <h2>Run Summary</h2>
           </section>
         )}
         {FUTURE_PANELS.map((title) => (

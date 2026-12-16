@@ -5,8 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../http/errors.js';
 import { assist } from './ai/index.js';
 import { exportPlaywright } from './playwright-export/index.js';
-import { buildReport } from './reporting/index.js';
-import { startTestRun } from './test-runs/index.js';
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -22,8 +20,6 @@ describe('module stubs', () => {
   it.each([
     ['ai', assist],
     ['playwright-export', exportPlaywright],
-    ['reporting', buildReport],
-    ['test-runs', startTestRun],
   ] as const)('%s throws NotImplementedError', (_name, fn) => {
     expect(() => fn()).toThrow(NotImplementedError);
   });
@@ -41,5 +37,15 @@ describe('module stubs', () => {
       expect(text, file).not.toMatch(/^import (?!type )[^;]*from 'node:https?'/m);
     }
     expect(readFileSync(join(srcRoot, gateway), 'utf8')).toMatch(/http\.request|transport\.request/);
+  });
+
+  it('test-runs and reporting never import createRequestExecutor or outbound-http', () => {
+    const files = [...sourceFiles(join(srcRoot, 'modules', 'test-runs')), ...sourceFiles(join(srcRoot, 'modules', 'reporting'))];
+    expect(files.length).toBeGreaterThanOrEqual(5);
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, file).not.toMatch(/createRequestExecutor/);
+      expect(text, file).not.toMatch(/outbound-http/);
+    }
   });
 });

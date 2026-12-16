@@ -7,6 +7,7 @@ import {
   ExecutionResultSchema,
   GenerateTestsResponseSchema,
   ImportResponseSchema,
+  TestRunDetailSchema,
   type ApiCollection,
   type CollectionSummary,
   type CredentialRefSummary,
@@ -17,6 +18,8 @@ import {
   type GenerateTestsResponse,
   type ImportRequest,
   type ImportResponse,
+  type RunTestsRequest,
+  type TestRunDetail,
 } from '@studio/contracts';
 import type { ZodType } from 'zod';
 
@@ -90,4 +93,8 @@ export function executeRequest(req: ExecuteRequest, fetchImpl: FetchImpl = fetch
 
 export function generateTests(req: GenerateTestsRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<GenerateTestsResponse>> {
   return call(fetchImpl, '/tests/generate', GenerateTestsResponseSchema, jsonPost(req));
+}
+
+export function runTests(req: RunTestsRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<TestRunDetail>> {
+  return call(fetchImpl, '/tests/run', TestRunDetailSchema, jsonPost(req));
 }

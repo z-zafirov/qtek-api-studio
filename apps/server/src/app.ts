@@ -6,6 +6,7 @@ import { securityHeaders } from './http/security-headers.js';
 import { createCollectionStore } from './modules/collections/index.js';
 import { OUTBOUND_HTTP_POLICY, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
 import { createOpenApiImporter } from './modules/openapi-import/index.js';
+import { createTestRunner, type TestRunnerDeps } from './modules/test-runs/index.js';
 import { loadSyntheticPairwiseFixture, type SyntheticPairwiseFixture } from './modules/test-design/synthetic-fixture.js';
 import { createInMemoryCredentialStore, type CredentialStore } from './modules/security/credentials.js';
 import type { OutboundOptions } from './modules/security/outbound-http.js';
@@ -17,6 +18,7 @@ import { createExecutionRouter } from './routes/execution.js';
 import { createHealthRouter } from './routes/health.js';
 import { createOpenApiImportRouter } from './routes/openapi-import.js';
 import { createTestDesignRouter } from './routes/test-design.js';
+import { createTestRunsRouter } from './routes/test-runs.js';
 
 export interface AppDeps {
   config: ServerConfig;
@@ -32,6 +34,8 @@ export interface AppDeps {
   outbound?: Partial<OutboundOptions>;
   /** Test seam: defaults to the labelled fixture under fixtures/fallback. */
   syntheticPairwise?: SyntheticPairwiseFixture;
+  /** Test-only: never passed by the entry point. */
+  testRuns?: Partial<Pick<TestRunnerDeps, 'runTimeoutMs' | 'newRunId' | 'clock'>>;
   /** Test-only: never passed by the entry point. */
   extraRouters?: Router[];
 }
@@ -56,12 +60,22 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.credentialResolver === undefined ? {} : { credentialResolver: deps.credentialResolver }),
     outbound,
   });
+  const runner = createTestRunner({
+    executor,
+    collections,
+    registry,
+    syntheticPairwise,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+    ...deps.testRuns,
+  });
 
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders);
   // Mounted before the global 100 kb parser: the import route carries its own 3 MB parser.
   app.use('/api', createOpenApiImportRouter({ importer, collections }));
+  // Same for the run route: its own 1 MB parser, because schema assertions inflate the body.
+  app.use('/api', createTestRunsRouter({ runner }));
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', createHealthRouter({ config: deps.config, now, registry }));
   app.use('/api', createCollectionsRouter({ collections }));

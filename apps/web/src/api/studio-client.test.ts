@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { executeRequest, generateTests, importSpec, listCollections } from './studio-client.js';
+import { runDetail } from '../components/fixtures.js';
+import { executeRequest, generateTests, importSpec, listCollections, runTests } from './studio-client.js';
 
 const json = (b: unknown, status = 200): Response => new Response(JSON.stringify(b), { status });
 const collection = {
@@ -59,5 +60,24 @@ describe('studio client', () => {
     const env = { error: { code: 'UNKNOWN_ENVIRONMENT', message: 'Unknown environment' } };
     const r = await generateTests({ collectionId: 'c', operationId: 'o', environmentId: 'e', categories: ['positive'] }, () => Promise.resolve(json(env, 400)));
     expect(r).toEqual({ ok: false, error: { code: 'UNKNOWN_ENVIRONMENT', message: 'Unknown environment' } });
+  });
+
+  it('runTests POSTs /api/tests/run with the request and parses TestRunDetail', async () => {
+    const req = { collectionId: 'c', environmentId: 'e', cases: [], includeIntentionalFailure: false };
+    const f = vi.fn().mockResolvedValue(json(runDetail, 201));
+    expect(await runTests(req, f)).toEqual({ ok: true, data: runDetail });
+    expect(f.mock.calls[0]?.[0]).toBe('/api/tests/run');
+    const init = f.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual(req);
+  });
+  it('maps a 409 RUN_IN_PROGRESS envelope to ClientError', async () => {
+    const env = { error: { code: 'RUN_IN_PROGRESS', message: 'A test run is already in progress' } };
+    const r = await runTests({ collectionId: 'c', environmentId: 'e', cases: [], includeIntentionalFailure: false }, () => Promise.resolve(json(env, 409)));
+    expect(r).toEqual({ ok: false, error: { code: 'RUN_IN_PROGRESS', message: 'A test run is already in progress' } });
+  });
+  it('a malformed run body → BAD_RESPONSE', async () => {
+    const r = await runTests({ collectionId: 'c', environmentId: 'e', cases: [], includeIntentionalFailure: false }, () => Promise.resolve(json({ id: 'run_x' }, 201)));
+    expect(r).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
   });
 });

@@ -8,7 +8,18 @@ export interface TestDesignPanelProps {
   design: StudioState['design'];
   onToggleCategory: (category: TestCategory) => void;
   onGenerate: () => void;
+  selectedCaseIds: readonly string[];
+  reviewedCaseIds: readonly string[];
+  includeIntentionalFailure: boolean;
+  canRun: boolean;
+  running: boolean;
+  onToggleCase: (id: string) => void;
+  onMarkReviewed: (id: string) => void;
+  onToggleIntentionalFailure: () => void;
+  onRun: () => void;
 }
+
+type CaseControls = Pick<TestDesignPanelProps, 'selectedCaseIds' | 'reviewedCaseIds' | 'onToggleCase' | 'onMarkReviewed'>;
 
 const MAX_WARNINGS_SHOWN = 20;
 
@@ -51,7 +62,7 @@ function Pairwise({ report }: { report: NonNullable<GenerateTestsResponse['pairw
   );
 }
 
-function Result({ operation, response }: { operation: ApiOperation; response: GenerateTestsResponse }) {
+function Result({ operation, response, controls }: { operation: ApiOperation; response: GenerateTestsResponse; controls: CaseControls }) {
   const shown = response.warnings.slice(0, MAX_WARNINGS_SHOWN);
   const hidden = response.warnings.length - shown.length;
   return (
@@ -61,6 +72,7 @@ function Result({ operation, response }: { operation: ApiOperation; response: Ge
         <table className="test-table">
           <thead>
             <tr>
+              <th>Run</th>
               <th>Id</th>
               <th>Category</th>
               <th>Request</th>
@@ -72,11 +84,31 @@ function Result({ operation, response }: { operation: ApiOperation; response: Ge
           <tbody>
             {response.cases.map((c) => (
               <tr key={c.id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${c.id}`}
+                    checked={controls.selectedCaseIds.includes(c.id)}
+                    onChange={() => controls.onToggleCase(c.id)}
+                  />
+                </td>
                 <td>{c.id}</td>
                 <td>{c.category}</td>
                 <td>{requestSummary(operation, c.request)}</td>
                 <td>{c.assertions.length === 0 ? 'none — review' : c.assertions.map(assertionSummary).join(', ')}</td>
-                <td>{c.requiresReview && <span className="badge offline">Needs review</span>}</td>
+                <td>
+                  {c.requiresReview &&
+                    (controls.reviewedCaseIds.includes(c.id) ? (
+                      <span className="badge live">Reviewed</span>
+                    ) : (
+                      <>
+                        <span className="badge offline">Needs review</span>{' '}
+                        <button type="button" onClick={() => controls.onMarkReviewed(c.id)}>
+                          Mark reviewed
+                        </button>
+                      </>
+                    ))}
+                </td>
                 <td>{c.rationale}</td>
               </tr>
             ))}
@@ -103,7 +135,7 @@ export function TestDesignPanel(props: TestDesignPanelProps) {
   return (
     <section className="panel test-design">
       <h2>Test Design</h2>
-      <p className="notice">Preview only — nothing executes in W2</p>
+      <p className="notice">Only selected cases run, one at a time. Unreviewed cases are skipped.</p>
       {operation === undefined ? (
         <p>Select an operation to design tests.</p>
       ) : (
@@ -124,7 +156,19 @@ export function TestDesignPanel(props: TestDesignPanelProps) {
           <strong>{design.error.code}</strong>: {design.error.message}
         </div>
       )}
-      {design.kind === 'result' && operation !== undefined && <Result operation={operation} response={design.response} />}
+      {design.kind === 'result' && operation !== undefined && (
+        <>
+          <Result operation={operation} response={design.response} controls={props} />
+          <div className="row">
+            <label>
+              <input type="checkbox" checked={props.includeIntentionalFailure} onChange={props.onToggleIntentionalFailure} /> Add CH-07 intentional failure (demo, not a Charge defect)
+            </label>
+            <button type="button" disabled={!props.canRun || props.running} onClick={props.onRun}>
+              Run selected ({props.selectedCaseIds.length})
+            </button>
+          </div>
+        </>
+      )}
     </section>
   );
 }

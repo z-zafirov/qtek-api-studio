@@ -22,6 +22,9 @@ describe('ErrorEnvelopeSchema', () => {
   ])('accepts the W1 code %s', (code) => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
   });
+  it('accepts the W3 code RUN_IN_PROGRESS', () => {
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'RUN_IN_PROGRESS', message: 'x' } }).success).toBe(true);
+  });
   it('rejects an unknown code', () => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'BOOM', message: 'x' } }).success).toBe(false);
   });

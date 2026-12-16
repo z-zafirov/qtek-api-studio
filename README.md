@@ -24,7 +24,8 @@ The QACraft Charge demo API (`https://charge-api.qacraft.org`) is disabled unles
 
 ## Limitations
 
-- Test design, test runs, reports, Playwright export and AI are not implemented; those panels read "Not implemented in W0".
+- Playwright export and AI are not implemented; the AI panel reads "Not implemented in W0".
+- Test runs are in-memory (20 runs), sequential, one at a time, max 20 cases and 60 s per run, no retries. The Playwright Golden Path (`tests/api/w3.spec.ts`) starts its own FALLBACK fixture server on :4010, so stop `npm run dev` before `npm test`.
 - Swagger 2.0 and external `$ref`s are refused. Swagger UI pages that build the spec URL in JavaScript are not guessed: provide the direct URL or upload the file.
 - Array/object parameters (e.g. `deepObject`) and server path prefixes are not executed; Basic auth is not applied; production has no credential source, so protected operations return `CREDENTIAL_UNAVAILABLE`.
 - Charge 200 responses have empty schemas in the live spec; Charge is verified only by W1 discovery, not by the E2 contract.
