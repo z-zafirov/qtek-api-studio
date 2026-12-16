@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REDACTED, redactJson, redactText } from './redact.js';
+import { REDACTED, REDACTED_KEY_NAMES, redactJson, redactText } from './redact.js';
 
 const secret = ['s3', 'cr', 'et-value-', '42'].join('');
 
@@ -19,5 +19,13 @@ describe('redact', () => {
   });
   it('ignores empty secrets', () => {
     expect(redactText('abc', [''])).toBe('abc');
+  });
+});
+
+describe('REDACTED_KEY_NAMES', () => {
+  it('lists the masked key names, all lower case', () => {
+    expect(REDACTED_KEY_NAMES).toContain('token');
+    expect(REDACTED_KEY_NAMES.every((k) => k === k.toLowerCase())).toBe(true);
+    for (const key of REDACTED_KEY_NAMES) expect(redactJson({ [key]: 'x' }, [])).toEqual({ [key]: REDACTED });
   });
 });

@@ -21,10 +21,13 @@ const render = ({ withoutOperation = false, ...over }: Over = {}): string =>
       includeIntentionalFailure={false}
       canRun={false}
       running={false}
+      canExport={false}
+      exporting={false}
       onToggleCase={() => undefined}
       onMarkReviewed={() => undefined}
       onToggleIntentionalFailure={() => undefined}
       onRun={() => undefined}
+      onExport={() => undefined}
       {...over}
     />,
   );
@@ -121,5 +124,12 @@ describe('TestDesignPanel', () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain('UNKNOWN_ENVIRONMENT');
     expect(html).toContain('Unknown environment');
+  });
+
+  it('the Export button is disabled unless an export is possible and none is running', () => {
+    const button = (over: Over) => render({ design: result(), ...over }).match(/<button[^>]*>Export selected to Playwright<\/button>/)?.[0] ?? '';
+    expect(button({ canExport: false })).toContain('disabled=""');
+    expect(button({ canExport: true, exporting: true })).toContain('disabled=""');
+    expect(button({ canExport: true })).not.toContain('disabled');
   });
 });

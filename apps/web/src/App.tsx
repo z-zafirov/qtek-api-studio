@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { fetchHealth, type HealthState } from './api/health-client.js';
 import {
   executeRequest,
+  exportPlaywright,
   generateTests,
   getCollection,
   importSpec,
@@ -12,12 +13,13 @@ import {
 } from './api/studio-client.js';
 import { AppShell } from './components/AppShell.js';
 import { CollectionExplorer } from './components/CollectionExplorer.js';
+import { ExportPanel } from './components/ExportPanel.js';
 import { ImportPanel, MAX_UPLOAD_BYTES } from './components/ImportPanel.js';
 import { RequestBuilder } from './components/RequestBuilder.js';
 import { ResponseViewer } from './components/ResponseViewer.js';
 import { RunSummaryPanel } from './components/RunSummaryPanel.js';
 import { TestDesignPanel } from './components/TestDesignPanel.js';
-import { initialStudioState, selectedOperation, studioReducer, toExecuteRequest, toGenerateRequest, toRunRequest } from './state/studio-state.js';
+import { initialStudioState, selectedOperation, studioReducer, toExecuteRequest, toExportRequest, toGenerateRequest, toRunRequest } from './state/studio-state.js';
 
 export function App() {
   const [health, setHealth] = useState<HealthState | { kind: 'loading' }>({ kind: 'loading' });
@@ -95,10 +97,22 @@ export function App() {
     else dispatch({ type: 'run-failed', token, error: r.error });
   }
 
+  const exportRequest = toExportRequest(state);
+
+  async function onExport(): Promise<void> {
+    if (exportRequest === undefined) return;
+    const token = nextToken();
+    dispatch({ type: 'export-started', token });
+    const r = await exportPlaywright(exportRequest);
+    if (r.ok) dispatch({ type: 'export-succeeded', token, response: r.data });
+    else dispatch({ type: 'export-failed', token, error: r.error });
+  }
+
   return (
     <AppShell
       health={health}
       runSummary={<RunSummaryPanel run={state.run} />}
+      exportPanel={<ExportPanel exportState={state.exportState} />}
       testDesign={
         <TestDesignPanel
           {...(operation === undefined ? {} : { operation })}
@@ -112,10 +126,13 @@ export function App() {
           includeIntentionalFailure={state.includeIntentionalFailure}
           canRun={runRequest !== undefined}
           running={state.run.kind === 'loading'}
+          canExport={exportRequest !== undefined}
+          exporting={state.exportState.kind === 'loading'}
           onToggleCase={(caseId) => dispatch({ type: 'case-toggled', caseId })}
           onMarkReviewed={(caseId) => dispatch({ type: 'case-reviewed', caseId })}
           onToggleIntentionalFailure={() => dispatch({ type: 'intentional-failure-toggled' })}
           onRun={() => void onRun()}
+          onExport={() => void onExport()}
         />
       }
       importPanel={

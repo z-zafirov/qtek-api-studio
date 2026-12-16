@@ -101,28 +101,33 @@ function isEmptySchema(schema: unknown): boolean {
   });
 }
 
-function convertFor(schema: unknown, dialect: SchemaDialect): unknown {
+/** Pure. The 2020-12 form of an OpenAPI schema, as the validator sees it (also embedded in exported suites). */
+export function toAjvSchema(schema: unknown, dialect: SchemaDialect): unknown {
   return dialect === 'openapi-3.0' ? openapi30ToJsonSchema2020(schema) : convertSchema(schema, false);
 }
 
+/** Single source of truth for the validator: exported suites embed these same values. */
+export const AJV_OPTIONS = Object.freeze({
+  strict: true,
+  strictTypes: false,
+  strictTuples: false,
+  strictRequired: false,
+  validateFormats: false,
+  allErrors: false,
+  logger: false,
+});
+export const AJV_NOOP_KEYWORDS = ['example', 'xml', 'externalDocs', 'discriminator'] as const;
+
 function compile(schema: unknown, dialect: SchemaDialect) {
-  const ajv = new Ajv2020({
-    strict: true,
-    strictTypes: false,
-    strictTuples: false,
-    strictRequired: false,
-    validateFormats: false,
-    allErrors: false,
-    logger: false,
-  });
-  for (const keyword of ['example', 'xml', 'externalDocs', 'discriminator']) ajv.addKeyword(keyword);
-  return ajv.compile(convertFor(schema, dialect) as Obj);
+  const ajv = new Ajv2020({ ...AJV_OPTIONS });
+  for (const keyword of AJV_NOOP_KEYWORDS) ajv.addKeyword(keyword);
+  return ajv.compile(toAjvSchema(schema, dialect) as Obj);
 }
 
 export function checkSchemaAssertable(schema: unknown, dialect: SchemaDialect): Assertability {
   const marker = findMarker(schema);
   if (marker !== undefined) return { ok: false, reason: 'marker', message: `Schema not assertable (${marker})` };
-  if (isEmptySchema(convertFor(schema, dialect))) return { ok: false, reason: 'empty', message: 'Schema not assertable (empty)' };
+  if (isEmptySchema(toAjvSchema(schema, dialect))) return { ok: false, reason: 'empty', message: 'Schema not assertable (empty)' };
   try {
     compile(schema, dialect);
     return { ok: true };

@@ -46,3 +46,4 @@ header { display: flex; justify-content: space-between; align-items: center; fle
 .verdict.skipped { color: #b54708; }
 .badge.demo { background: #fde7c2; }
 .panel.run-summary { grid-column: 1 / -1; overflow-x: auto; }
+.panel.export { grid-column: 1 / -1; overflow-x: auto; }

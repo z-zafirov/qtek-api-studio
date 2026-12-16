@@ -1,4 +1,5 @@
-const REDACTED_KEYS = new Set([
+/** Key names (lower case) whose values are always masked in response bodies. */
+export const REDACTED_KEY_NAMES: readonly string[] = [
   'password',
   'secret',
   'token',
@@ -12,7 +13,8 @@ const REDACTED_KEYS = new Set([
   'set-cookie',
   'client_secret',
   'private_key',
-]);
+];
+const REDACTED_KEYS = new Set(REDACTED_KEY_NAMES);
 export const REDACTED = '[REDACTED]';
 
 /** Replaces every occurrence of a known secret value; empty secrets are ignored. */

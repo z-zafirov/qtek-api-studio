@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../http/errors.js';
 import { assist } from './ai/index.js';
-import { exportPlaywright } from './playwright-export/index.js';
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -17,11 +16,8 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('module stubs', () => {
-  it.each([
-    ['ai', assist],
-    ['playwright-export', exportPlaywright],
-  ] as const)('%s throws NotImplementedError', (_name, fn) => {
-    expect(() => fn()).toThrow(NotImplementedError);
+  it('ai throws NotImplementedError', () => {
+    expect(() => assist()).toThrow(NotImplementedError);
   });
 
   it('performs outbound HTTP only in the single gateway', () => {
@@ -46,6 +42,17 @@ describe('module stubs', () => {
       const text = readFileSync(file, 'utf8');
       expect(text, file).not.toMatch(/createRequestExecutor/);
       expect(text, file).not.toMatch(/outbound-http/);
+    }
+  });
+
+  it('playwright-export never evaluates input, performs outbound HTTP, or touches a credential seam', () => {
+    const files = sourceFiles(join(srcRoot, 'modules', 'playwright-export'));
+    expect(files.length).toBeGreaterThanOrEqual(5);
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      for (const banned of ['createRequestExecutor', 'outbound-http', 'CredentialResolver', 'credentialResolver', 'eval(', 'new Function']) {
+        expect(text, `${file} contains ${banned}`).not.toContain(banned);
+      }
     }
   });
 });

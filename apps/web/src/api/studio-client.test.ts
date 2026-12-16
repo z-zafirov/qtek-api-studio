@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { runDetail } from '../components/fixtures.js';
-import { executeRequest, generateTests, importSpec, listCollections, runTests } from './studio-client.js';
+import { exportResponse, runDetail } from '../components/fixtures.js';
+import { executeRequest, exportPlaywright, generateTests, importSpec, listCollections, runTests } from './studio-client.js';
 
 const json = (b: unknown, status = 200): Response => new Response(JSON.stringify(b), { status });
 const collection = {
@@ -79,5 +79,21 @@ describe('studio client', () => {
   it('a malformed run body → BAD_RESPONSE', async () => {
     const r = await runTests({ collectionId: 'c', environmentId: 'e', cases: [], includeIntentionalFailure: false }, () => Promise.resolve(json({ id: 'run_x' }, 201)));
     expect(r).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
+  });
+
+  it('exportPlaywright POSTs /api/export/playwright with the request and parses the response', async () => {
+    const req = { collectionId: 'c', environmentId: 'e', cases: [], includeIntentionalFailure: false };
+    const f = vi.fn().mockResolvedValue(json(exportResponse));
+    expect(await exportPlaywright(req, f)).toEqual({ ok: true, data: exportResponse });
+    expect(f.mock.calls[0]?.[0]).toBe('/api/export/playwright');
+    const init = f.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual(req);
+  });
+  it('maps an export refusal envelope to ClientError; a malformed body → BAD_RESPONSE', async () => {
+    const req = { collectionId: 'c', environmentId: 'e', cases: [], includeIntentionalFailure: false };
+    const env = { error: { code: 'VALIDATION_FAILED', message: 'Invalid export request' } };
+    expect(await exportPlaywright(req, () => Promise.resolve(json(env, 400)))).toEqual({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid export request' } });
+    expect(await exportPlaywright(req, () => Promise.resolve(json({ filename: 'x' })))).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
   });
 });

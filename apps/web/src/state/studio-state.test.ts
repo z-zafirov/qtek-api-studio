@@ -1,6 +1,6 @@
 import { MAX_CASES_PER_RUN, type ApiCollection, type ApiOperation, type EnvironmentSummary, type GenerateTestsResponse } from '@studio/contracts';
 import { describe, expect, it } from 'vitest';
-import { generateResponse, runDetail } from '../components/fixtures.js';
+import { exportResponse, generateResponse, runDetail } from '../components/fixtures.js';
 import {
   bodyJsonError,
   formatRatio,
@@ -15,6 +15,7 @@ import {
   toGenerateRequest,
   studioReducer,
   toExecuteRequest,
+  toExportRequest,
   type StudioState,
 } from './studio-state.js';
 
@@ -275,6 +276,13 @@ describe('run state', () => {
     expect(regenerated.reviewedCaseIds).toEqual([]);
     expect(designed().selectedCaseIds).toEqual([]);
   });
+  it('a regeneration clears the export for cases that are no longer shown, even when it fails', () => {
+    const exported: StudioState = { ...toggled(designed(), plain.id), exportToken: 3, exportState: { kind: 'loading' } };
+    const started = studioReducer(exported, { type: 'design-started', token: 6 });
+    expect(started.exportState).toEqual({ kind: 'idle' });
+    expect(started.exportToken).toBe(0);
+    expect(studioReducer(started, { type: 'design-failed', token: 6, error: { code: 'X', message: 'm' } }).exportState).toEqual({ kind: 'idle' });
+  });
   it('case-toggled adds/removes only ids of the current design', () => {
     const one = toggled(designed(), plain.id);
     expect(one.selectedCaseIds).toEqual([plain.id]);
@@ -344,5 +352,48 @@ describe('run state', () => {
     expect(formatRatio(2, 3, 2 / 3)).toBe('2/3 (66.7%)');
     expect(formatRatio(1, 1, 1)).toBe('1/1 (100.0%)');
     expect(formatRatio(0, 0, null)).toBe('n/a (0 executed verdicts)');
+  });
+});
+
+describe('export state', () => {
+  const [needsReview, plain] = generateResponse.cases as [(typeof generateResponse.cases)[number], (typeof generateResponse.cases)[number]];
+  const designed = (): StudioState => {
+    const base: StudioState = { ...initialStudioState, environments: envs, loadToken: 1 };
+    const imported = studioReducer(base, { type: 'import-succeeded', token: 1, response: { collection: collection(), warnings: [] } });
+    const selected = studioReducer(imported, { type: 'operation-selected', operationId: 'getStation' });
+    return studioReducer(studioReducer(selected, { type: 'design-started', token: 5 }), { type: 'design-succeeded', token: 5, response: generateResponse });
+  };
+  const toggled = (s: StudioState, ...ids: string[]): StudioState => ids.reduce((acc, caseId) => studioReducer(acc, { type: 'case-toggled', caseId }), s);
+  const exported = (s: StudioState): StudioState => studioReducer(studioReducer(s, { type: 'export-started', token: 4 }), { type: 'export-succeeded', token: 4, response: exportResponse });
+
+  it('toExportRequest needs at least one ready selected case', () => {
+    expect(toExportRequest(designed())).toBeUndefined();
+    const onlyUnreviewed = toggled(designed(), needsReview.id);
+    expect(toRunRequest(onlyUnreviewed)).toBeDefined();
+    expect(toExportRequest(onlyUnreviewed)).toBeUndefined();
+    expect(toExportRequest(studioReducer(onlyUnreviewed, { type: 'case-reviewed', caseId: needsReview.id }))).toBeDefined();
+    expect(toExportRequest(toggled(designed(), plain.id))).toEqual(toRunRequest(toggled(designed(), plain.id)));
+  });
+  it('moves through loading, result and failure, and drops stale results by token', () => {
+    const started = studioReducer(designed(), { type: 'export-started', token: 4 });
+    expect(started).toMatchObject({ exportState: { kind: 'loading' }, exportToken: 4 });
+    expect(studioReducer(started, { type: 'export-succeeded', token: 3, response: exportResponse }).exportState).toEqual({ kind: 'loading' });
+    expect(studioReducer(started, { type: 'export-succeeded', token: 4, response: exportResponse }).exportState).toEqual({ kind: 'result', response: exportResponse });
+    expect(studioReducer(started, { type: 'export-failed', token: 3, error: { code: 'X', message: 'm' } }).exportState).toEqual({ kind: 'loading' });
+    expect(studioReducer(started, { type: 'export-failed', token: 4, error: { code: 'X', message: 'm' } }).exportState).toMatchObject({ kind: 'error' });
+  });
+  it('every selection change makes the export stale and resets it, so a late result cannot land', () => {
+    const done = exported(toggled(designed(), plain.id));
+    expect(done.exportState.kind).toBe('result');
+    const idle = { exportState: { kind: 'idle' }, exportToken: 0 };
+    expect(studioReducer(done, { type: 'case-toggled', caseId: plain.id })).toMatchObject(idle);
+    expect(studioReducer(done, { type: 'case-reviewed', caseId: needsReview.id })).toMatchObject(idle);
+    expect(studioReducer(done, { type: 'intentional-failure-toggled' })).toMatchObject(idle);
+    expect(studioReducer(done, { type: 'operation-selected', operationId: 'getStation' })).toMatchObject(idle);
+    expect(studioReducer(done, { type: 'design-category-toggled', category: 'negative' })).toMatchObject(idle);
+    expect(studioReducer(done, { type: 'draft-changed', patch: { environmentId: 'charge-demo' } })).toMatchObject(idle);
+    const inFlight = studioReducer(toggled(designed(), plain.id), { type: 'export-started', token: 4 });
+    const changed = studioReducer(inFlight, { type: 'case-toggled', caseId: plain.id });
+    expect(studioReducer(changed, { type: 'export-succeeded', token: 4, response: exportResponse }).exportState).toEqual({ kind: 'idle' });
   });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkSchemaAssertable, dialectFor, openapi30ToJsonSchema2020, validateAgainstSchema } from './json-schema.js';
+import { AJV_NOOP_KEYWORDS, AJV_OPTIONS, checkSchemaAssertable, dialectFor, openapi30ToJsonSchema2020, toAjvSchema, validateAgainstSchema } from './json-schema.js';
 
 const fallback = JSON.parse(
   readFileSync(new URL('../../../../../fixtures/fallback/charge-like.openapi.json', import.meta.url), 'utf8'),
@@ -49,6 +49,17 @@ describe('openapi30ToJsonSchema2020', () => {
     const input = { type: 'string', nullable: true };
     openapi30ToJsonSchema2020(input);
     expect(input).toEqual({ type: 'string', nullable: true });
+  });
+});
+
+describe('shared ajv configuration', () => {
+  it('toAjvSchema converts 3.0 nullable and leaves 3.1 as is', () => {
+    expect(toAjvSchema({ type: 'string', nullable: true }, 'openapi-3.0')).toEqual({ type: ['string', 'null'] });
+    expect(toAjvSchema({ type: ['string', 'null'] }, 'openapi-3.1')).toEqual({ type: ['string', 'null'] });
+  });
+  it('exposes the options and the no-op keywords the exported suites reuse', () => {
+    expect(AJV_OPTIONS).toMatchObject({ strict: true, validateFormats: false, allErrors: false });
+    expect([...AJV_NOOP_KEYWORDS]).toEqual(['example', 'xml', 'externalDocs', 'discriminator']);
   });
 });
 

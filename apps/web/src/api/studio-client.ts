@@ -5,6 +5,7 @@ import {
   EnvironmentListResponseSchema,
   ErrorEnvelopeSchema,
   ExecutionResultSchema,
+  ExportPlaywrightResponseSchema,
   GenerateTestsResponseSchema,
   ImportResponseSchema,
   TestRunDetailSchema,
@@ -14,6 +15,8 @@ import {
   type EnvironmentSummary,
   type ExecuteRequest,
   type ExecutionResult,
+  type ExportPlaywrightRequest,
+  type ExportPlaywrightResponse,
   type GenerateTestsRequest,
   type GenerateTestsResponse,
   type ImportRequest,
@@ -97,4 +100,8 @@ export function generateTests(req: GenerateTestsRequest, fetchImpl: FetchImpl = 
 
 export function runTests(req: RunTestsRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<TestRunDetail>> {
   return call(fetchImpl, '/tests/run', TestRunDetailSchema, jsonPost(req));
+}
+
+export function exportPlaywright(req: ExportPlaywrightRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<ExportPlaywrightResponse>> {
+  return call(fetchImpl, '/export/playwright', ExportPlaywrightResponseSchema, jsonPost(req));
 }

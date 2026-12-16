@@ -17,6 +17,7 @@ import { createEnvironmentsRouter } from './routes/environments.js';
 import { createExecutionRouter } from './routes/execution.js';
 import { createHealthRouter } from './routes/health.js';
 import { createOpenApiImportRouter } from './routes/openapi-import.js';
+import { createPlaywrightExportRouter } from './routes/playwright-export.js';
 import { createTestDesignRouter } from './routes/test-design.js';
 import { createTestRunsRouter } from './routes/test-runs.js';
 
@@ -76,6 +77,8 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', createOpenApiImportRouter({ importer, collections }));
   // Same for the run route: its own 1 MB parser, because schema assertions inflate the body.
   app.use('/api', createTestRunsRouter({ runner }));
+  // Export carries its own 1 MB parser too. It never executes, so it never takes the run lock.
+  app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise }));
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', createHealthRouter({ config: deps.config, now, registry }));
   app.use('/api', createCollectionsRouter({ collections }));
