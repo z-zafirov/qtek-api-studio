@@ -4,3 +4,4 @@ export * from './errors.js';
 export * from './targets.js';
 export * from './domain.js';
 export * from './collections.js';
+export * from './test-design.js';

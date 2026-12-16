@@ -1,4 +1,4 @@
-import type { ApiCollection, ApiOperation } from '@studio/contracts';
+import type { ApiCollection, ApiOperation, GenerateTestsResponse } from '@studio/contracts';
 
 export const param = (name: string, location: 'path' | 'query' | 'header', over: Record<string, unknown> = {}) => ({
   name,
@@ -43,4 +43,50 @@ export const fixtureCollection: ApiCollection = {
   tags: [],
   securitySchemes: [],
   operations: [getStation, listSessions],
+};
+
+export const generateResponse: GenerateTestsResponse = {
+  collectionId: 'col_1',
+  operationId: 'getStation',
+  environmentId: 'charge-fallback',
+  dataClass: 'synthetic',
+  cases: [
+    {
+      id: 'tc_0123456789abcdef',
+      operationId: 'getStation',
+      category: 'positive',
+      request: { operationId: 'getStation', environmentId: 'charge-fallback', pathParams: { stationId: '' }, queryParams: {}, headers: {} },
+      assertions: [
+        { type: 'status', expected: 200 },
+        { type: 'schema', schema: { type: 'object' }, dialect: 'openapi-3.0' },
+      ],
+      requiresReview: true,
+      rationale: 'positive baseline; needs review: required path.stationId has no example, default or enum value',
+    },
+    {
+      id: 'tc_fedcba9876543210',
+      operationId: 'getStation',
+      category: 'negative',
+      request: { operationId: 'getStation', environmentId: 'charge-fallback', pathParams: { stationId: 'a' }, queryParams: { page_size: '101' }, headers: {} },
+      assertions: [],
+      requiresReview: false,
+      rationale: 'page_size above maximum 100',
+    },
+  ],
+  warnings: [{ code: 'synthetic-pairwise', message: 'operation getStation has 0 bounded documented factors; showing labelled synthetic fixture, not a Charge schema' }],
+  pairwise: {
+    source: 'synthetic-fixture',
+    label: 'FALLBACK — synthetic pairwise demo (A/B/C over {0,1}); NOT a Charge schema',
+    factors: ['A', 'B', 'C'].map((name) => ({ name, values: ['0', '1'] })),
+    rows: [
+      ['0', '0', '0'],
+      ['0', '1', '1'],
+      ['1', '0', '1'],
+      ['1', '1', '0'],
+    ],
+    required: 12,
+    covered: 12,
+    missing: [],
+  },
+  truncated: false,
 };

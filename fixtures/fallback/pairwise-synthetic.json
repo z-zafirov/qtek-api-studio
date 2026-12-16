@@ -1,0 +1,9 @@
+{
+  "label": "FALLBACK — synthetic pairwise demo (A/B/C over {0,1}); NOT a Charge schema",
+  "x-fixture": { "kind": "synthetic-fallback", "verified": false },
+  "factors": [
+    { "name": "A", "values": ["0", "1"] },
+    { "name": "B", "values": ["0", "1"] },
+    { "name": "C", "values": ["0", "1"] }
+  ]
+}

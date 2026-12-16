@@ -27,16 +27,17 @@ describe('AppShell', () => {
   it('shows the loading state', () => {
     expect(renderToStaticMarkup(<AppShell health={{ kind: 'loading' }} />)).toContain('Backend: checking…');
   });
-  it('renders the workspace slots and the three future placeholder panels', () => {
-    const html = renderToStaticMarkup(<AppShell health={ok} importPanel={<p>IMPORT</p>} explorer={<p>EXPLORER</p>} workspace={<p>WORK</p>} />);
-    for (const h of ['IMPORT', 'EXPLORER', 'WORK', 'Test Design', 'Run Summary', 'AI Assistant']) {
+  it('renders the workspace slots and the two future placeholder panels', () => {
+    const html = renderToStaticMarkup(<AppShell health={ok} importPanel={<p>IMPORT</p>} explorer={<p>EXPLORER</p>} workspace={<p>WORK</p>} testDesign={<p>DESIGN</p>} />);
+    for (const h of ['IMPORT', 'EXPLORER', 'WORK', 'DESIGN', 'Run Summary', 'AI Assistant']) {
       expect(html).toContain(h);
     }
-    expect(html.match(/Not implemented in W0/g)).toHaveLength(3);
+    expect(html.match(/Not implemented in W0/g)).toHaveLength(2);
   });
   it('falls back to empty panels without slots', () => {
     const html = renderToStaticMarkup(<AppShell health={ok} />);
     expect(html).toContain('Collections');
     expect(html).toContain('Request / Response');
+    expect(html).toContain('Test Design');
   });
 });

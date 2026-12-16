@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadSyntheticPairwiseFixture } from '../../apps/server/src/modules/test-design/synthetic-fixture.js';
 import { findExternalRefs } from '../../apps/server/src/modules/openapi-import/index.js';
 import { evaluateDestination } from '../../apps/server/src/modules/security/target-policy.js';
 import { TARGET_REGISTRY } from '../../apps/server/src/modules/security/targets.js';
@@ -45,5 +46,16 @@ describe('FALLBACK fixture', () => {
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row.id.startsWith('fallback-')).toBe(true);
     }
+  });
+  it('has a labelled synthetic pairwise fixture over A/B/C', () => {
+    const raw = JSON.parse(readFileSync(join(dir, 'pairwise-synthetic.json'), 'utf8')) as {
+      label: string;
+      'x-fixture': unknown;
+      factors: { name: string; values: string[] }[];
+    };
+    expect(raw.label).toContain('FALLBACK');
+    expect(raw['x-fixture']).toEqual({ kind: 'synthetic-fallback', verified: false });
+    expect(raw.factors).toEqual(['A', 'B', 'C'].map((name) => ({ name, values: ['0', '1'] })));
+    expect(loadSyntheticPairwiseFixture().factors).toEqual(raw.factors);
   });
 });

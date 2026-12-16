@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { fetchHealth, type HealthState } from './api/health-client.js';
 import {
   executeRequest,
+  generateTests,
   getCollection,
   importSpec,
   listCollections,
@@ -13,7 +14,8 @@ import { CollectionExplorer } from './components/CollectionExplorer.js';
 import { ImportPanel, MAX_UPLOAD_BYTES } from './components/ImportPanel.js';
 import { RequestBuilder } from './components/RequestBuilder.js';
 import { ResponseViewer } from './components/ResponseViewer.js';
-import { initialStudioState, selectedOperation, studioReducer, toExecuteRequest } from './state/studio-state.js';
+import { TestDesignPanel } from './components/TestDesignPanel.js';
+import { initialStudioState, selectedOperation, studioReducer, toExecuteRequest, toGenerateRequest } from './state/studio-state.js';
 
 export function App() {
   const [health, setHealth] = useState<HealthState | { kind: 'loading' }>({ kind: 'loading' });
@@ -69,9 +71,30 @@ export function App() {
     else dispatch({ type: 'execute-failed', token, error: r.error });
   }
 
+  const generateRequest = toGenerateRequest(state);
+
+  async function onGenerate(): Promise<void> {
+    if (generateRequest === undefined) return;
+    const token = nextToken();
+    dispatch({ type: 'design-started', token });
+    const r = await generateTests(generateRequest);
+    if (r.ok) dispatch({ type: 'design-succeeded', token, response: r.data });
+    else dispatch({ type: 'design-failed', token, error: r.error });
+  }
+
   return (
     <AppShell
       health={health}
+      testDesign={
+        <TestDesignPanel
+          {...(operation === undefined ? {} : { operation })}
+          categories={state.designCategories}
+          canGenerate={generateRequest !== undefined}
+          design={state.design}
+          onToggleCategory={(category) => dispatch({ type: 'design-category-toggled', category })}
+          onGenerate={() => void onGenerate()}
+        />
+      }
       importPanel={
         <ImportPanel
           mode={state.importMode}

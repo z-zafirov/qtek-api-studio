@@ -35,3 +35,7 @@ header { display: flex; justify-content: space-between; align-items: center; fle
 .body { background: #f5f6f8; border: 1px solid #d5dae3; border-radius: 6px; padding: 0.5rem; overflow: auto; max-height: 24rem; white-space: pre-wrap; word-break: break-word; }
 .headers { list-style: none; padding: 0; font-size: 0.85rem; }
 @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+.panel.test-design { grid-column: 1 / -1; overflow-x: auto; }
+.test-table { border-collapse: collapse; width: 100%; font-size: 0.85rem; margin: 0.5rem 0; }
+.test-table th, .test-table td { border: 1px solid #d5dae3; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+.test-design .warnings { margin: 0.5rem 0; }

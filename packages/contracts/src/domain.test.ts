@@ -10,6 +10,7 @@ import {
   TestCaseSchema,
   TestRunSchema,
 } from './domain.js';
+import { MAX_CASES_PER_OPERATION, GenerateTestsRequestSchema, GenerateTestsResponseSchema } from './test-design.js';
 
 const request = {
   operationId: 'op',
@@ -98,5 +99,59 @@ describe('W1 domain extensions', () => {
     expect(ExecutionResultSchema.safeParse({ outcome: 'other' }).success).toBe(false);
     const e = ExecuteRequestSchema.parse(exec);
     expect(ExecuteRequestSchema.parse(JSON.parse(JSON.stringify(e)))).toEqual(e);
+  });
+});
+
+describe('W2 test design contracts', () => {
+  const validRequest = { collectionId: 'c', operationId: 'op', categories: ['positive', 'boundary'], environmentId: 'charge-fallback' };
+  const testCase = {
+    id: 'tc_0123456789abcdef',
+    operationId: 'op',
+    category: 'positive',
+    request,
+    assertions: [{ type: 'status', expected: 200 }],
+    requiresReview: false,
+    rationale: 'r',
+  };
+  const response = {
+    collectionId: 'c',
+    operationId: 'op',
+    environmentId: 'charge-fallback',
+    dataClass: 'synthetic',
+    cases: [testCase],
+    warnings: [{ code: 'requires-review', message: 'm', path: 'query.page', caseId: 'tc_0123456789abcdef' }],
+    pairwise: {
+      source: 'synthetic-fixture',
+      label: 'FALLBACK',
+      factors: [{ name: 'A', values: ['0', '1'] }],
+      rows: [['0']],
+      required: 0,
+      covered: 0,
+      missing: [],
+    },
+    truncated: false,
+  };
+
+  it('accepts a valid request and rejects malformed ones', () => {
+    expect(GenerateTestsRequestSchema.safeParse(validRequest).success).toBe(true);
+    for (const bad of [
+      { ...validRequest, categories: [] },
+      { ...validRequest, categories: ['fuzz'] },
+      { ...validRequest, extra: 1 },
+      { ...validRequest, operationId: 'x'.repeat(257) },
+      { ...validRequest, collectionId: '' },
+    ]) {
+      expect(GenerateTestsRequestSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+  it('round-trips a response through JSON and caps the case list', () => {
+    expect(GenerateTestsResponseSchema.parse(JSON.parse(JSON.stringify(response)))).toEqual(response);
+    const many = Array.from({ length: MAX_CASES_PER_OPERATION + 1 }, () => testCase);
+    expect(GenerateTestsResponseSchema.safeParse({ ...response, cases: many }).success).toBe(false);
+  });
+  it('parses a schema assertion with or without a dialect', () => {
+    expect(AssertionSchema.safeParse({ type: 'schema', schema: {} }).success).toBe(true);
+    expect(AssertionSchema.safeParse({ type: 'schema', schema: {}, dialect: 'openapi-3.0' }).success).toBe(true);
+    expect(AssertionSchema.safeParse({ type: 'schema', schema: {}, dialect: 'draft-07' }).success).toBe(false);
   });
 });
