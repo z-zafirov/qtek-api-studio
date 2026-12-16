@@ -3,6 +3,7 @@ import type {
   ApiOperation,
   CollectionProvenance,
   MediaTypeDefinition,
+  OAuthFlowSummary,
   ParameterDefinition,
   RequestSchema,
   ResponseSchema,
@@ -95,6 +96,27 @@ function securityRequirements(value: unknown): SecurityRequirement[] {
   }));
 }
 
+const FLOW_TYPES = ['implicit', 'password', 'clientCredentials', 'authorizationCode'] as const;
+
+function oauthFlows(value: unknown): OAuthFlowSummary[] {
+  if (!isObj(value)) return [];
+  const out: OAuthFlowSummary[] = [];
+  for (const type of FLOW_TYPES) {
+    const raw = value[type];
+    if (!isObj(raw)) continue;
+    const scopes = isObj(raw['scopes'])
+      ? Object.entries(raw['scopes']).map(([name, d]) => (typeof d === 'string' ? { name, description: d } : { name }))
+      : [];
+    const flow: OAuthFlowSummary = { type, scopes };
+    for (const key of ['authorizationUrl', 'tokenUrl', 'refreshUrl'] as const) {
+      const v = str(raw[key]);
+      if (v !== undefined) flow[key] = v;
+    }
+    out.push(flow);
+  }
+  return out;
+}
+
 function securitySchemes(doc: Obj): SecuritySchemeSummary[] {
   const schemes = isObj(doc['components']) && isObj(doc['components']['securitySchemes']) ? doc['components']['securitySchemes'] : {};
   const out: SecuritySchemeSummary[] = [];
@@ -113,6 +135,10 @@ function securitySchemes(doc: Obj): SecuritySchemeSummary[] {
     if (paramName !== undefined) s.paramName = paramName;
     const description = str(raw['description']);
     if (description !== undefined) s.description = description;
+    const openIdConnectUrl = str(raw['openIdConnectUrl']);
+    if (openIdConnectUrl !== undefined) s.openIdConnectUrl = openIdConnectUrl;
+    const flows = oauthFlows(raw['flows']);
+    if (flows.length > 0) s.flows = flows;
     out.push(s);
   }
   return out;
@@ -146,7 +172,8 @@ export function generateCollection(doc: Obj, meta: GenerateMeta): { collection: 
       for (const p of [...arr(item['parameters']), ...arr(op['parameters'])]) {
         if (isObj(p)) merged.set(`${String(p['in'])}:${String(p['name'])}`, p);
       }
-      const security = securityRequirements(op['security'] ?? globalSecurity ?? []);
+      const securitySource: ApiOperation['securitySource'] = 'security' in op ? 'operation' : globalSecurity !== undefined ? 'global' : 'none';
+      const security = securityRequirements(securitySource === 'operation' ? op['security'] : globalSecurity);
       const operation: ApiOperation = {
         id: operationIdFor(method, path, op['operationId'], used),
         method: method.toUpperCase() as ApiOperation['method'],
@@ -155,6 +182,8 @@ export function generateCollection(doc: Obj, meta: GenerateMeta): { collection: 
         deprecated: op['deprecated'] === true,
         security,
         requiresAuth: security.length > 0 && security.every((r) => r.schemes.length > 0),
+        securitySource,
+        authOptional: security.some((r) => r.schemes.length === 0) && security.some((r) => r.schemes.length > 0),
         parameters: [...merged.values()].map((p) => parameter(p, ctx, warnings, where)),
         responses: {},
       };
@@ -204,6 +233,7 @@ export function generateCollection(doc: Obj, meta: GenerateMeta): { collection: 
     declaredServers,
     tags,
     securitySchemes: securitySchemes(doc),
+    globalSecurity: securityRequirements(globalSecurity),
     operations,
   };
   const description = str(info['description']);

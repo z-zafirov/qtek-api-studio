@@ -154,4 +154,9 @@ describe('W2 test design contracts', () => {
     expect(AssertionSchema.safeParse({ type: 'schema', schema: {}, dialect: 'openapi-3.0' }).success).toBe(true);
     expect(AssertionSchema.safeParse({ type: 'schema', schema: {}, dialect: 'draft-07' }).success).toBe(false);
   });
+  it('old operations without the new fields parse with defaults', () => {
+    const r = ApiOperationSchema.parse({ id: 'op', method: 'GET', path: '/x', parameters: [], responses: {} });
+    expect(r.securitySource).toBe('none');
+    expect(r.authOptional).toBe(false);
+  });
 });

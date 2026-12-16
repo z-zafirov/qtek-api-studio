@@ -70,6 +70,8 @@ const memOp = (extra: Partial<ApiOperation>): ApiOperation => ({
   deprecated: false,
   security: [],
   requiresAuth: false,
+  securitySource: 'none',
+  authOptional: false,
   parameters: [],
   responses: { '200': { statusCode: '200', content: {} } },
   ...extra,

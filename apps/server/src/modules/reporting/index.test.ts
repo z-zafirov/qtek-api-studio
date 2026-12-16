@@ -18,7 +18,7 @@ const liveEnv: TargetConfig = {
   origin: 'https://charge-api.qacraft.org',
   allowedMethods: ['GET'],
 };
-const operations = ['a', 'b', 'c'].map((id) => ({ id, method: 'GET' as const, path: `/${id}`, tags: [], deprecated: false, security: [], requiresAuth: false, parameters: [], responses: {} }));
+const operations = ['a', 'b', 'c'].map((id) => ({ id, method: 'GET' as const, path: `/${id}`, tags: [], deprecated: false, security: [], requiresAuth: false, securitySource: 'none' as const, authOptional: false, parameters: [], responses: {} }));
 const collection: ReportInput['collection'] = {
   id: 'col',
   title: 'Charge-like',

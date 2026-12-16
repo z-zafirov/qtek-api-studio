@@ -1,0 +1,55 @@
+{
+  "_label": "FALLBACK – synthetic",
+  "profiles": [
+    {
+      "id": "fallback-token",
+      "label": "FALLBACK token login (synthetic)",
+      "kind": "token-acquisition",
+      "environmentId": "charge-fallback",
+      "api": { "title": "FALLBACK – Synthetic auth and CRUD API (fictional)", "version": "0.0.0-fallback" },
+      "tokenOperation": { "method": "POST", "path": "/fallback/v1/auth/token" },
+      "usernameEnv": "FALLBACK_AUTH_USERNAME",
+      "passwordEnv": "FALLBACK_AUTH_PASSWORD",
+      "request": { "contentType": "application/json", "usernameField": "username", "passwordField": "password" },
+      "response": { "tokenField": "access_token", "tokenTypeField": "token_type", "expiresInField": "expires_in" }
+    },
+    {
+      "id": "fallback-basic",
+      "label": "FALLBACK basic login (synthetic)",
+      "kind": "basic",
+      "environmentId": "charge-fallback",
+      "usernameEnv": "FALLBACK_AUTH_USERNAME",
+      "passwordEnv": "FALLBACK_AUTH_PASSWORD"
+    }
+  ],
+  "rules": [
+    {
+      "id": "fallback-test-resources-token",
+      "environmentId": "charge-fallback",
+      "api": { "title": "FALLBACK – Synthetic auth and CRUD API (fictional)", "version": "0.0.0-fallback" },
+      "operations": [
+        { "method": "GET", "path": "/fallback/v1/test-resources" },
+        { "method": "POST", "path": "/fallback/v1/test-resources" },
+        { "method": "GET", "path": "/fallback/v1/test-resources/{resourceId}" },
+        { "method": "PUT", "path": "/fallback/v1/test-resources/{resourceId}" },
+        { "method": "PATCH", "path": "/fallback/v1/test-resources/{resourceId}" },
+        { "method": "DELETE", "path": "/fallback/v1/test-resources/{resourceId}" }
+      ],
+      "credentialRefs": ["fallback-token"],
+      "resourceScope": { "pathParam": "resourceId", "idPrefix": "qtek-test-" },
+      "note": "FALLBACK – synthetic: test-owned resources only"
+    },
+    {
+      "id": "fallback-test-resources-basic-read",
+      "environmentId": "charge-fallback",
+      "api": { "title": "FALLBACK – Synthetic auth and CRUD API (fictional)", "version": "0.0.0-fallback" },
+      "operations": [
+        { "method": "GET", "path": "/fallback/v1/test-resources" },
+        { "method": "GET", "path": "/fallback/v1/test-resources/{resourceId}" }
+      ],
+      "credentialRefs": ["fallback-basic"],
+      "resourceScope": { "pathParam": "resourceId", "idPrefix": "qtek-test-" },
+      "note": "FALLBACK – synthetic: basic credential, read only"
+    }
+  ]
+}

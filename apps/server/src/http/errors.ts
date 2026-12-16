@@ -1,4 +1,4 @@
-import type { ErrorCode, ErrorEnvelope } from '@studio/contracts';
+import type { BlockReason, ErrorCode, ErrorEnvelope } from '@studio/contracts';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 
 type ErrorDetail = { path: string; message: string };
@@ -10,6 +10,7 @@ export class AppError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details?: ErrorDetail[],
+    readonly reason?: BlockReason,
   ) {
     super(message);
     this.name = 'AppError';
@@ -50,6 +51,7 @@ export const errorMiddleware: ErrorRequestHandler = (err: unknown, _req, res, ne
   } else if (err instanceof AppError) {
     status = err.status;
     body = { error: { code: err.code, message: err.message } };
+    if (err.reason !== undefined) body.error.reason = err.reason;
     if (err.details !== undefined && err.details.length > 0) body.error.details = err.details.slice(0, MAX_DETAILS);
   } else {
     console.error('Unhandled error:', err);

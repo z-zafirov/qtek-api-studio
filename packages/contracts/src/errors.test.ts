@@ -28,6 +28,20 @@ describe('ErrorEnvelopeSchema', () => {
   it.each(['AI_DISABLED', 'AI_UNAVAILABLE', 'AI_OUTPUT_INVALID'])('accepts the W5 code %s', (code) => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
   });
+  it.each([
+    'AUTHORIZATION_DENIED',
+    'CONFIRMATION_REQUIRED',
+    'PRECONDITION_UNRESOLVED',
+    'AUTH_FAILED',
+    'AUTH_CONFIG_INVALID',
+  ])('accepts the auth code %s', (code) => {
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
+  });
+  it('accepts a block reason and rejects an unknown one', () => {
+    const ok = { error: { code: 'AUTHORIZATION_DENIED', message: 'x', reason: 'method-not-allowed' } };
+    expect(ErrorEnvelopeSchema.safeParse(ok).success).toBe(true);
+    expect(ErrorEnvelopeSchema.safeParse({ error: { ...ok.error, reason: 'nope' } }).success).toBe(false);
+  });
   it('rejects an unknown code', () => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'BOOM', message: 'x' } }).success).toBe(false);
   });

@@ -17,6 +17,14 @@ describe('redact', () => {
     expect(Object.keys(out)).toEqual(['Bearer [REDACTED]', '__proto__']);
     expect(Object.getOwnPropertyDescriptor(out, '__proto__')?.value).toBe(2);
   });
+  it('masks extra key names case-insensitively without changing the defaults', () => {
+    expect(redactJson({ SessionKey: 'a', nested: [{ sessionkey: 'b' }], token: 'c' }, [], ['sessionKey'])).toEqual({
+      SessionKey: REDACTED,
+      nested: [{ sessionkey: REDACTED }],
+      token: REDACTED,
+    });
+    expect(redactJson({ SessionKey: 'a' }, [])).toEqual({ SessionKey: 'a' });
+  });
   it('ignores empty secrets', () => {
     expect(redactText('abc', [''])).toBe('abc');
   });

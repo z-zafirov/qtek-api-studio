@@ -1,6 +1,6 @@
 import type { TargetConfig } from '@studio/contracts';
 import { describe, expect, it } from 'vitest';
-import { evaluateDestination } from './target-policy.js';
+import { evaluateDestination, evaluateTokenDestination } from './target-policy.js';
 import { CHARGE_DEMO_ORIGIN, buildExecutionRegistry } from './targets.js';
 
 describe('evaluateDestination', () => {
@@ -42,5 +42,24 @@ describe('evaluateDestination', () => {
       { id: 'off', label: 'Off', status: 'disabled', verification: 'verified', origin: 'https://api.example.test', allowedMethods: ['GET'] },
     ];
     expect(evaluateDestination('https://api.example.test/x', 'GET', registry)).toEqual({ allowed: false, reason: 'TARGET_DISABLED' });
+  });
+});
+
+describe('evaluateTokenDestination', () => {
+  const registry: TargetConfig[] = [
+    { id: 'api', label: 'Api', status: 'enabled', verification: 'verified', origin: 'https://api.example.test', allowedMethods: ['GET'] },
+    { id: 'off', label: 'Off', status: 'disabled', verification: 'verified', origin: 'https://off.example.test', allowedMethods: ['GET'] },
+  ];
+  const exception = { method: 'POST', path: '/auth/token' } as const;
+  it('allows only the exact path, keeps origin rules (suffix attack, disabled target)', () => {
+    expect(evaluateTokenDestination('https://api.example.test/auth/token', exception, registry)).toEqual({ allowed: true, targetId: 'api' });
+    expect(evaluateDestination('https://api.example.test/auth/token', 'POST', registry)).toEqual({ allowed: false, reason: 'METHOD_NOT_ALLOWED' });
+    for (const url of ['https://api.example.test/auth/other', 'https://api.example.test/auth/token/', 'https://api.example.test/auth/token?x=1']) {
+      expect(evaluateTokenDestination(url, exception, registry)).toEqual({ allowed: false, reason: 'METHOD_NOT_ALLOWED' });
+    }
+    expect(evaluateTokenDestination('https://api.example.test.evil.test/auth/token', exception, registry)).toEqual({ allowed: false, reason: 'UNKNOWN_DESTINATION' });
+    expect(evaluateTokenDestination('https://off.example.test/auth/token', exception, registry)).toEqual({ allowed: false, reason: 'TARGET_DISABLED' });
+    expect(evaluateTokenDestination('https://u:p@api.example.test/auth/token', exception, registry)).toEqual({ allowed: false, reason: 'CREDENTIALS_IN_URL' });
+    expect(evaluateTokenDestination('nope', exception, registry)).toEqual({ allowed: false, reason: 'INVALID_URL' });
   });
 });

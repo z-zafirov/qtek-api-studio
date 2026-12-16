@@ -10,6 +10,7 @@ import { runAssertions } from '../assertions/index.js';
 import { buildTargetUrl } from '../execution/request-plan.js';
 import { createRequestExecutor } from '../execution/index.js';
 import { createInMemoryCredentialStore } from '../security/credentials.js';
+import { createAuthorizationPolicy } from '../security/authorization-policy.js';
 import { buildExecutionRegistry } from '../security/targets.js';
 import type { PreparedCase, PreparedRun } from '../test-runs/prepare.js';
 import { approvedEnvironments } from './index.js';
@@ -70,6 +71,8 @@ const op = (over: Partial<ApiOperation> = {}): ApiOperation => ({
   deprecated: false,
   security: [],
   requiresAuth: false,
+  securitySource: 'none',
+  authOptional: false,
   parameters: [],
   responses: {},
   ...over,
@@ -442,6 +445,7 @@ describe('assertion parity with runAssertions', () => {
       collections: { findOperation: () => ({ collection, operation }) },
       registry: [target()],
       credentialStore: createInMemoryCredentialStore(),
+      policy: createAuthorizationPolicy([]),
       outbound: { timeoutMs: 10_000, maxResponseBytes: 1_048_576 },
     });
     const result = await executor.execute({ collectionId: 'col_test', operationId: 'op1', environmentId: 'test', pathParams: {}, queryParams: {}, headers: {} });
