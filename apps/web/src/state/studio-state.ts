@@ -1,5 +1,8 @@
 import {
   MAX_CASES_PER_RUN,
+  type AiAssistResponse,
+  type AiContextPreviewResponse,
+  type AiStatusResponse,
   type ApiCollection,
   type ApiRequest,
   type Assertion,
@@ -63,6 +66,30 @@ export type ExportState =
   | { kind: 'result'; response: ExportPlaywrightResponse }
   | { kind: 'error'; error: ClientError };
 
+export type AiStatusState = { kind: 'loading' } | { kind: 'ok'; status: AiStatusResponse } | { kind: 'error'; error: ClientError };
+
+export type AiPreviewState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'result'; result: AiContextPreviewResponse }
+  | { kind: 'error'; error: ClientError };
+
+export type AiAssistState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'result'; result: AiAssistResponse }
+  | { kind: 'error'; error: ClientError };
+
+export interface AiState {
+  status: AiStatusState;
+  preview: AiPreviewState;
+  assist: AiAssistState;
+  /** Which result "What is sent" shows: the one that finished last, so it never shows a stale context. */
+  contextFrom: 'preview' | 'assist';
+  /** Proposals the user accepted: selectable like design cases, but never reviewed until "Mark reviewed". */
+  acceptedProposals: TestCase[];
+}
+
 export const ALL_TEST_CATEGORIES: readonly TestCategory[] = ['positive', 'negative', 'boundary', 'pairwise'];
 
 export type StudioView = 'overview' | 'collections' | 'client' | 'designer' | 'runner' | 'reports' | 'export' | 'ai' | 'security';
@@ -111,6 +138,9 @@ export interface StudioState {
   exportState: ExportState;
   /** Token of the export in flight; 0 when none. */
   exportToken: number;
+  ai: AiState;
+  /** Token of the AI preview or assist in flight; 0 when none (selection changes invalidate it). */
+  aiToken: number;
 }
 
 export const initialStudioState: StudioState = {
@@ -135,6 +165,8 @@ export const initialStudioState: StudioState = {
   runToken: 0,
   exportState: { kind: 'idle' },
   exportToken: 0,
+  ai: { status: { kind: 'loading' }, preview: { kind: 'idle' }, assist: { kind: 'idle' }, contextFrom: 'preview', acceptedProposals: [] },
+  aiToken: 0,
 };
 
 export type StudioAction =
@@ -171,7 +203,16 @@ export type StudioAction =
   | { type: 'run-failed'; token: number; error: ClientError }
   | { type: 'export-started'; token: number }
   | { type: 'export-succeeded'; token: number; response: ExportPlaywrightResponse }
-  | { type: 'export-failed'; token: number; error: ClientError };
+  | { type: 'export-failed'; token: number; error: ClientError }
+  | { type: 'ai-status-loaded'; status: AiStatusResponse }
+  | { type: 'ai-status-failed'; error: ClientError }
+  | { type: 'ai-preview-started'; token: number }
+  | { type: 'ai-preview-succeeded'; token: number; response: AiContextPreviewResponse }
+  | { type: 'ai-preview-failed'; token: number; error: ClientError }
+  | { type: 'ai-assist-started'; token: number }
+  | { type: 'ai-assist-succeeded'; token: number; response: AiAssistResponse }
+  | { type: 'ai-assist-failed'; token: number; error: ClientError }
+  | { type: 'ai-proposal-accepted'; caseId: string };
 
 const enabledEnvironments = (environments: readonly EnvironmentSummary[]): EnvironmentSummary[] =>
   environments.filter((e) => e.status === 'enabled');
@@ -270,15 +311,25 @@ export function toGenerateRequest(state: StudioState): GenerateTestsRequest | un
 /** A case the server will actually send: it needs no review, or the user marked it reviewed. */
 const isReady = (c: { id: string; requiresReview: boolean }, reviewedCaseIds: readonly string[]): boolean => !c.requiresReview || reviewedCaseIds.includes(c.id);
 
-/** Undefined unless a design result exists, at least one case is selected and the run limit holds. */
+/** The design result's cases, then the accepted AI proposals: everything the user can tick, review and run. */
+export function selectableCases(state: StudioState): TestCase[] {
+  return [...(state.design.kind === 'result' ? state.design.response.cases : []), ...state.ai.acceptedProposals];
+}
+
+/** Collection and environment the selected cases belong to: the design result's, else the active selection's. */
+function runScope(state: StudioState): { collectionId: string; environmentId: string } | undefined {
+  if (state.design.kind === 'result') return { collectionId: state.design.response.collectionId, environmentId: state.design.response.environmentId };
+  const environmentId = state.draft?.environmentId ?? '';
+  return state.activeCollection === undefined || environmentId === '' ? undefined : { collectionId: state.activeCollection.id, environmentId };
+}
+
+/** Undefined unless at least one selectable case is selected and the run limit holds. */
 export function toRunRequest(state: StudioState): RunTestsRequest | undefined {
-  if (state.design.kind !== 'result') return undefined;
-  const { response } = state.design;
-  const cases = response.cases.filter((c) => state.selectedCaseIds.includes(c.id));
-  if (cases.length === 0 || state.selectedCaseIds.length + (state.includeIntentionalFailure ? 1 : 0) > MAX_CASES_PER_RUN) return undefined;
+  const scope = runScope(state);
+  const cases = selectableCases(state).filter((c) => state.selectedCaseIds.includes(c.id));
+  if (scope === undefined || cases.length === 0 || state.selectedCaseIds.length + (state.includeIntentionalFailure ? 1 : 0) > MAX_CASES_PER_RUN) return undefined;
   return {
-    collectionId: response.collectionId,
-    environmentId: response.environmentId,
+    ...scope,
     cases: cases.map((c) => ({ ...c, reviewed: state.reviewedCaseIds.includes(c.id) })),
     includeIntentionalFailure: state.includeIntentionalFailure,
   };
@@ -337,11 +388,18 @@ export function selectedOperation(state: StudioState): ApiOperation | undefined 
 
 /** Selection, review and demo flag belong to one design result and go with it. */
 const noExport = (): Pick<StudioState, 'exportState' | 'exportToken'> => ({ exportState: { kind: 'idle' }, exportToken: 0 });
-const noCaseSelection = (): Pick<StudioState, 'selectedCaseIds' | 'reviewedCaseIds' | 'includeIntentionalFailure' | 'exportState' | 'exportToken'> => ({
+const noCaseSelection = (state: StudioState): Pick<StudioState, 'selectedCaseIds' | 'reviewedCaseIds' | 'includeIntentionalFailure' | 'exportState' | 'exportToken' | 'ai'> => ({
   selectedCaseIds: [],
   reviewedCaseIds: [],
   includeIntentionalFailure: false,
   ...noExport(),
+  ai: { ...state.ai, acceptedProposals: [] },
+});
+
+/** A preview or assist belongs to the operation and environment it was requested for; the mode status does not. */
+const noAiResults = (state: StudioState): Pick<StudioState, 'ai' | 'aiToken'> => ({
+  ai: { status: state.ai.status, preview: { kind: 'idle' }, assist: { kind: 'idle' }, contextFrom: 'preview', acceptedProposals: [] },
+  aiToken: 0,
 });
 
 function withoutSelection(state: StudioState): StudioState {
@@ -388,7 +446,8 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const { collection, warnings } = action.response;
       return {
         ...withoutSelection(state),
-        ...noCaseSelection(),
+        ...noCaseSelection(state),
+        ...noAiResults(state),
         executeToken: 0,
         design: { kind: 'idle' },
         designToken: 0,
@@ -425,7 +484,8 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       if (action.token !== state.loadToken) return state;
       return {
         ...withoutSelection(state),
-        ...noCaseSelection(),
+        ...noCaseSelection(state),
+        ...noAiResults(state),
         executeToken: 0,
         design: { kind: 'idle' },
         designToken: 0,
@@ -451,7 +511,8 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         executeToken: 0,
         design: { kind: 'idle' },
         designToken: 0,
-        ...noCaseSelection(),
+        ...noCaseSelection(state),
+        ...noAiResults(state),
       };
     }
     case 'draft-changed': {
@@ -459,7 +520,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       const next = { ...state, draft: { ...state.draft, ...action.patch } };
       // A design result names the environment it was generated for, and an in-flight one must not land after a switch.
       const environmentChanged = action.patch.environmentId !== undefined && action.patch.environmentId !== state.draft.environmentId;
-      return environmentChanged ? { ...next, design: { kind: 'idle' }, designToken: 0, ...noCaseSelection() } : next;
+      return environmentChanged ? { ...next, design: { kind: 'idle' }, designToken: 0, ...noCaseSelection(state), ...noAiResults(state) } : next;
     }
     case 'param-changed':
       return state.draft === undefined
@@ -478,22 +539,22 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         ...state,
         design: { kind: 'idle' },
         designToken: 0,
-        ...noCaseSelection(),
+        ...noCaseSelection(state),
         designCategories: ALL_TEST_CATEGORIES.filter((c) => (c === action.category ? !state.designCategories.includes(c) : state.designCategories.includes(c))),
       };
     case 'design-started':
       return { ...state, ...noExport(), designToken: action.token, design: { kind: 'loading' } };
     case 'design-succeeded':
-      return action.token !== state.designToken ? state : { ...state, ...noCaseSelection(), design: { kind: 'result', response: action.response } };
+      return action.token !== state.designToken ? state : { ...state, ...noCaseSelection(state), design: { kind: 'result', response: action.response } };
     case 'design-failed':
       return action.token !== state.designToken ? state : { ...state, design: { kind: 'error', error: action.error } };
     case 'case-toggled': {
-      if (state.design.kind !== 'result' || !state.design.response.cases.some((c) => c.id === action.caseId)) return state;
+      if (!selectableCases(state).some((c) => c.id === action.caseId)) return state;
       const selected = state.selectedCaseIds.includes(action.caseId);
       return { ...state, ...noExport(), selectedCaseIds: selected ? state.selectedCaseIds.filter((id) => id !== action.caseId) : [...state.selectedCaseIds, action.caseId] };
     }
     case 'case-reviewed': {
-      const found = state.design.kind === 'result' ? state.design.response.cases.find((c) => c.id === action.caseId) : undefined;
+      const found = selectableCases(state).find((c) => c.id === action.caseId);
       if (found === undefined || !found.requiresReview || state.reviewedCaseIds.includes(action.caseId)) return state;
       return { ...state, ...noExport(), reviewedCaseIds: [...state.reviewedCaseIds, action.caseId] };
     }
@@ -511,6 +572,33 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       return action.token !== state.exportToken ? state : { ...state, exportState: { kind: 'result', response: action.response } };
     case 'export-failed':
       return action.token !== state.exportToken ? state : { ...state, exportState: { kind: 'error', error: action.error } };
+    case 'ai-status-loaded':
+      return { ...state, ai: { ...state.ai, status: { kind: 'ok', status: action.status } } };
+    case 'ai-status-failed':
+      return { ...state, ai: { ...state.ai, status: { kind: 'error', error: action.error } } };
+    // One token for both requests: starting one drops the other's result, so it must not be left spinning.
+    case 'ai-preview-started':
+      return { ...state, aiToken: action.token, ai: { ...state.ai, preview: { kind: 'loading' }, assist: state.ai.assist.kind === 'loading' ? { kind: 'idle' } : state.ai.assist } };
+    case 'ai-preview-succeeded':
+      return action.token !== state.aiToken ? state : { ...state, ai: { ...state.ai, contextFrom: 'preview', preview: { kind: 'result', result: action.response } } };
+    case 'ai-preview-failed':
+      return action.token !== state.aiToken ? state : { ...state, ai: { ...state.ai, preview: { kind: 'error', error: action.error } } };
+    case 'ai-assist-started':
+      return { ...state, aiToken: action.token, ai: { ...state.ai, assist: { kind: 'loading' }, preview: state.ai.preview.kind === 'loading' ? { kind: 'idle' } : state.ai.preview } };
+    case 'ai-assist-succeeded':
+      return action.token !== state.aiToken ? state : { ...state, ai: { ...state.ai, contextFrom: 'assist', assist: { kind: 'result', result: action.response } } };
+    case 'ai-assist-failed':
+      return action.token !== state.aiToken ? state : { ...state, ai: { ...state.ai, assist: { kind: 'error', error: action.error } } };
+    case 'ai-proposal-accepted': {
+      const proposal = state.ai.assist.kind === 'result' ? state.ai.assist.result.proposedTests.find((p) => p.id === action.caseId) : undefined;
+      if (proposal === undefined || state.ai.acceptedProposals.some((p) => p.id === proposal.id)) return state;
+      return {
+        ...state,
+        ...noExport(),
+        ai: { ...state.ai, acceptedProposals: [...state.ai.acceptedProposals, proposal] },
+        selectedCaseIds: state.selectedCaseIds.includes(proposal.id) ? state.selectedCaseIds : [...state.selectedCaseIds, proposal.id],
+      };
+    }
   }
 }
 

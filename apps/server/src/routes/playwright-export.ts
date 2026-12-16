@@ -2,6 +2,7 @@ import { ExportPlaywrightRequestSchema, ExportPlaywrightResponseSchema, type Tar
 import express, { Router } from 'express';
 import { AppError } from '../http/errors.js';
 import type { CollectionStore } from '../modules/collections/index.js';
+import type { ProposalLookup } from '../modules/test-runs/prepare.js';
 import { exportPlaywright } from '../modules/playwright-export/index.js';
 import type { SyntheticPairwiseFixture } from '../modules/test-design/synthetic-fixture.js';
 
@@ -9,6 +10,7 @@ export function createPlaywrightExportRouter(deps: {
   collections: CollectionStore;
   registry: readonly TargetConfig[];
   syntheticPairwise: SyntheticPairwiseFixture;
+  proposals?: ProposalLookup;
 }): Router {
   const router = Router();
   // Schema assertions inflate the body, so the route carries its own 1 MB parser (mounted before the global 100 kb one).
@@ -28,6 +30,7 @@ export function createPlaywrightExportRouter(deps: {
       collection: deps.collections.get(parsed.data.collectionId),
       registry: deps.registry,
       syntheticPairwise: deps.syntheticPairwise,
+      ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),
     });
     res.status(200).json(ExportPlaywrightResponseSchema.parse(out));
   });

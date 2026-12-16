@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { TestCategory } from '@studio/contracts';
 import type { StudioState } from '../state/studio-state.js';
-import { generateResponse, getStation } from './fixtures.js';
+import { aiAssistResponse, generateResponse, getStation } from './fixtures.js';
 import { TestDesignPanel } from './TestDesignPanel.js';
 
 const ALL: TestCategory[] = ['positive', 'negative', 'boundary', 'pairwise'];
@@ -124,5 +124,24 @@ describe('TestDesignPanel', () => {
     expect(html).toContain('Designed combinations: 4');
     expect(html).toContain('Executed: not run yet');
     expect(render({ design: result(), pairwiseExecuted: 3 })).toContain('Executed: 3');
+  });
+
+  describe('accepted AI proposals', () => {
+    const accepted = aiAssistResponse.proposedTests;
+    it('renders them as labelled rows with the same select, Needs review and Mark reviewed controls', () => {
+      const html = render({ design: result(), acceptedProposals: accepted });
+      expect(html).toContain('aria-label="Select ai_0123456789abcdef"');
+      expect(html).toContain('<span class="badge offline">AI proposal</span>');
+      expect(html.match(/<tr class="ai-case">/g)).toHaveLength(accepted.length);
+      expect(html.match(/>Mark reviewed</g)).toHaveLength(2);
+      const reviewed = render({ design: result(), acceptedProposals: accepted, reviewedCaseIds: ['ai_0123456789abcdef'] });
+      expect(reviewed.match(/>Mark reviewed</g)).toHaveLength(1);
+    });
+    it('shows the table even before a design result exists; Run controls stay in the Test Runner', () => {
+      const html = render({ acceptedProposals: accepted, selectedCaseIds: ['ai_0123456789abcdef'] });
+      expect(html).toContain('AI proposal');
+      expect(html).toContain('aria-label="Select ai_0123456789abcdef"');
+      expect(render()).not.toContain('Run selected');
+    });
   });
 });

@@ -35,6 +35,9 @@ describe('TestRunnerPanel', () => {
     expect(render()).toMatch(/<button(?![^>]*disabled)[^>]*>Run selected \(2\)<\/button>/);
     expect(render({ running: true })).toMatch(/<button[^>]*disabled=""[^>]*>Run selected \(2\)<\/button>/);
   });
+  it('runs a selection made only of accepted AI proposals', () => {
+    expect(render({ selectedCount: 1 })).toMatch(/<button(?![^>]*disabled)[^>]*>Run selected \(1\)<\/button>/);
+  });
   it('shows the error and the last run', () => {
     expect(render({ run: { kind: 'error', error: { code: 'RUN_IN_PROGRESS', message: 'busy' } } })).toContain('RUN_IN_PROGRESS');
     expect(render({ run: { kind: 'result', run: runDetail } })).toContain('Last run: 1 passed, 2 failed, 1 errors, 1 skipped.');

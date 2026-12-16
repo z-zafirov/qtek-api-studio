@@ -20,7 +20,8 @@
     "test:export": "npm run build:contracts && tsx scripts/export-playwright.ts",
     "test:export:charge": "npm run build:contracts && tsx scripts/export-playwright.ts --charge",
     "check:secrets": "tsx scripts/check-secrets.ts",
-    "validate": "npm run check:secrets && npm run lint && npm run typecheck && npm run test && npm run build",
+    "check:security": "npm run build:contracts && vitest run apps/server/src/modules/security apps/server/src/modules/ai apps/server/src/modules/stubs.test.ts apps/server/src/routes/w5-security.test.ts",
+    "validate": "npm run check:secrets && npm run check:security && npm run lint && npm run typecheck && npm run test && npm run build",
     "smoke:charge": "tsx scripts/smoke-charge.ts"
   },
   "dependencies": {

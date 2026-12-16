@@ -1,6 +1,6 @@
 import type { AiMode, ApiCollection, TestRunDetail } from '@studio/contracts';
 import type { ReactNode } from 'react';
-import { CATEGORY_LABEL, type RunState, type StudioView } from '../state/studio-state.js';
+import { CATEGORY_LABEL, type AiState, type RunState, type StudioView } from '../state/studio-state.js';
 import { AiAssistantCard } from './AiAssistantCard.js';
 import { CollectionSummaryCard } from './CollectionSummaryCard.js';
 import { CoverageCard } from './CoverageCard.js';
@@ -17,6 +17,7 @@ export interface OverviewPanelProps {
   importSlot: ReactNode;
   importWarnings?: number;
   aiMode?: AiMode;
+  aiStatus?: AiState['status'];
   onNavigate: (view: StudioView) => void;
 }
 
@@ -80,7 +81,7 @@ function Execution({ run, collection, onNavigate }: { run: TestRunDetail; collec
   );
 }
 
-export function OverviewPanel({ collection, run, importSlot, importWarnings = 0, aiMode, onNavigate }: OverviewPanelProps) {
+export function OverviewPanel({ collection, run, importSlot, importWarnings = 0, aiMode, aiStatus, onNavigate }: OverviewPanelProps) {
   if (collection === undefined) {
     return (
       <>
@@ -98,7 +99,7 @@ export function OverviewPanel({ collection, run, importSlot, importWarnings = 0,
       <>
         <ImportWarnings count={importWarnings} onNavigate={onNavigate} />
         <Execution run={run.run} collection={collection} onNavigate={onNavigate} />
-        <AiAssistantCard {...(aiMode === undefined ? {} : { aiMode })} />
+        <AiAssistantCard {...(aiMode === undefined ? {} : { aiMode })} {...(aiStatus === undefined ? {} : { status: aiStatus })} />
       </>
     );
   }

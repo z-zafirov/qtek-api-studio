@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { AiPanel, type AiPanelProps } from './AiPanel.js';
 import { AppShell, type AppShellProps } from './AppShell.js';
 
 const shell = (over: Partial<AppShellProps> = {}): string =>
@@ -15,6 +16,18 @@ const ok = {
     modes: { ai: 'disabled', dataSource: 'fallback' },
   },
 } as const;
+
+const aiProps: Omit<AiPanelProps, 'status'> = {
+  failedResults: [],
+  preview: { kind: 'idle' },
+  assist: { kind: 'idle' },
+  contextFrom: 'preview',
+  acceptedIds: [],
+  canRequest: true,
+  onPreview: () => undefined,
+  onAssist: () => undefined,
+  onAccept: () => undefined,
+};
 
 describe('AppShell', () => {
   it('shows OK state with FALLBACK and AI disabled', () => {
@@ -44,6 +57,17 @@ describe('AppShell', () => {
     const html = shell({ view: 'reports' });
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toMatch(/class="nav-reports"[^>]*aria-current="page"/);
+  });
+  it('renders the AI view content, with its loading state and no placeholder', () => {
+    const html = shell({ health: ok, view: 'ai', children: <AiPanel {...aiProps} status={{ kind: 'loading' }} /> });
+    expect(html).toContain('AI Assistant');
+    expect(html).toContain('AI mode loading…');
+    expect(html).not.toContain('Not implemented in W0');
+  });
+  it('renders the given AI content instead of any default AI section', () => {
+    const html = shell({ health: ok, view: 'ai', children: <p>AIPANEL</p> });
+    expect(html).toContain('AIPANEL');
+    expect(html).not.toContain('AI mode loading…');
   });
   it('renders children in main and the explorer only when given', () => {
     const html = shell({ children: <p>CHILD</p> });

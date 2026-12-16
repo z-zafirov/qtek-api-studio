@@ -5,7 +5,7 @@ import { Card } from './ui/Card.js';
 export interface TestRunnerPanelProps {
   selectedCount: number;
   environment?: EnvironmentSummary;
-  /** False until cases were generated: the demo case is reset by every generation. */
+  /** False until there are cases (generated or accepted AI proposals): the demo case is reset by every generation. */
   hasDesign: boolean;
   includeIntentionalFailure: boolean;
   canRun: boolean;

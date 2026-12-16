@@ -136,6 +136,10 @@ legend { font-weight: 600; margin-bottom: var(--space-2); }
 .card-head h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
 .card-body { padding: var(--space-3) var(--space-4) var(--space-4); overflow-x: auto; }
 .card.ai svg { color: var(--purple-text); }
+.card.ai .badge.offline, tr.ai-case td:nth-child(2) .badge { background: var(--purple-bg); color: var(--purple-text); }
+.card.ai.inactive { border-style: dashed; }
+.card.ai.inactive svg { color: var(--muted); }
+.card.ai h3 { margin-top: var(--space-4); }
 .empty { text-align: center; padding: var(--space-5); color: var(--muted); }
 .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); }

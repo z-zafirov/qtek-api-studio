@@ -28,11 +28,15 @@ export interface PreparedRun {
   items: PreparedCase[];
 }
 
+/** Server-issued AI proposals (D-31): the only cases besides `designTests` output that may run. */
+export type ProposalLookup = (id: string) => { collectionId: string; testCase: TestCase } | undefined;
+
 export interface PrepareInput {
   request: RunTestsRequest;
   collection: ApiCollection | undefined;
   registry: readonly TargetConfig[];
   syntheticPairwise: SyntheticPairwiseFixture;
+  proposals?: ProposalLookup;
 }
 
 const MAX_DETAILS = 20;
@@ -93,7 +97,9 @@ export function prepareRun(input: PrepareInput): PreparedRun {
   }
   const mismatches: { path: string; message: string }[] = [];
   request.cases.forEach((c, i) => {
-    const twin = generated.get(c.id);
+    const issued = input.proposals?.(c.id);
+    // A proposal is a twin only inside the collection it was issued for.
+    const twin = generated.get(c.id) ?? (issued?.collectionId === request.collectionId ? canonical(issued.testCase) : undefined);
     // `canonical` parses with TestCaseSchema, which drops `reviewed`.
     if (twin === undefined || !isDeepStrictEqual(canonical(c), twin)) mismatches.push({ path: `cases.${i}`, message: MISMATCH });
   });

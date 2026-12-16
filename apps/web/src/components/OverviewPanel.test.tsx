@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { fixtureCollection, runDetail } from './fixtures.js';
+import { aiMockStatus, fixtureCollection, runDetail } from './fixtures.js';
 import { OverviewPanel, type OverviewPanelProps } from './OverviewPanel.js';
 
 const render = (over: Partial<OverviewPanelProps> = {}): string =>
@@ -37,5 +37,10 @@ describe('OverviewPanel', () => {
     expect(html).toContain('Corporate AI is not configured.');
     expect(html).not.toContain('another collection');
     expect(render({ collection: { ...fixtureCollection, id: 'col_2' }, run: { kind: 'result', run: runDetail } })).toContain('Run belongs to another collection');
+  });
+  it('shows the AI state the server reports next to a run', () => {
+    const html = render({ collection: fixtureCollection, run: { kind: 'result', run: runDetail }, aiMode: 'mock', aiStatus: { kind: 'ok', status: aiMockStatus } });
+    expect(html).toContain('MOCK');
+    expect(html).not.toContain('Corporate AI is not configured');
   });
 });
