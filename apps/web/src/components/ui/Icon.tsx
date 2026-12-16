@@ -1,5 +1,5 @@
 export type IconName =
-  | 'overview' | 'collections' | 'client' | 'designer' | 'runner' | 'reports' | 'export' | 'ai' | 'security'
+  | 'overview' | 'collections' | 'client' | 'designer' | 'runner' | 'reports' | 'export' | 'security'
   | 'pass' | 'fail' | 'error' | 'skip' | 'clock' | 'chart' | 'filter' | 'copy' | 'sun' | 'moon' | 'chevron';
 
 const PATHS: Record<IconName, string> = {
@@ -10,7 +10,6 @@ const PATHS: Record<IconName, string> = {
   runner: 'M7 4l12 8-12 8z',
   reports: 'M5 20V10M12 20V4M19 20v-7',
   export: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5',
-  ai: 'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z',
   security: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   pass: 'M4 12l5 5L20 6',
   fail: 'M6 6l12 12M18 6L6 18',

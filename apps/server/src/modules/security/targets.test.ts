@@ -4,7 +4,6 @@ import { evaluateDestination } from './target-policy.js';
 import {
   CHARGE_DEMO_ORIGIN,
   TARGET_REGISTRY,
-  buildAiProviderRegistry,
   buildExecutionRegistry,
   buildSpecSourceRegistry,
   toEnvironmentSummary,
@@ -65,12 +64,5 @@ describe('registries', () => {
     expect(summaries.find((s) => s.id === 'charge-fallback')?.mode).toBe('offline');
     expect(summaries.find((s) => s.id === 'charge-demo')?.mode).toBe('live');
     expect(summaries.find((s) => s.id === 'qacraft-charge')).toMatchObject({ status: 'disabled' });
-  });
-});
-
-describe('buildAiProviderRegistry', () => {
-  it('is empty: no AI provider is approved (D-24) and none is ever part of the execution registry', () => {
-    expect(buildAiProviderRegistry()).toEqual([]);
-    expect(buildExecutionRegistry({ chargeDemoEnabled: true }).map((t) => t.id)).not.toContain('ai-provider');
   });
 });

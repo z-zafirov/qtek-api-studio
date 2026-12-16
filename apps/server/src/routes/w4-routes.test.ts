@@ -15,7 +15,7 @@ import { createFallbackApp } from '../fallback/fallback-app.js';
 import type { CredentialStore } from '../modules/security/credentials.js';
 import { startTestServer, type TestServer } from '../test-utils/start-test-server.js';
 
-const config = { host: '127.0.0.1', port: 0, aiMode: 'disabled', chargeDemoEnabled: false } as const;
+const config = { host: '127.0.0.1', port: 0, chargeDemoEnabled: false } as const;
 const fixtureText = readFileSync(new URL('../../../../fixtures/fallback/charge-like.openapi.json', import.meta.url), 'utf8');
 const canary = ['can', 'ary-', 'zz', '9876'].join('');
 const store: CredentialStore = { listRefs: () => [{ id: 'ref1', label: 'Test credential' }], has: (ref) => ref === 'ref1' };

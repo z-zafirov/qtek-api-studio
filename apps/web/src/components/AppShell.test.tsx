@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { AiPanel, type AiPanelProps } from './AiPanel.js';
 import { AppShell, type AppShellProps } from './AppShell.js';
 
 const shell = (over: Partial<AppShellProps> = {}): string =>
@@ -13,28 +12,16 @@ const ok = {
     service: 'secure-ai-api-test-studio',
     version: '0.1.0',
     timestamp: '2026-01-01T00:00:00.000Z',
-    modes: { ai: 'disabled', dataSource: 'fallback' },
+    modes: { dataSource: 'fallback' },
   },
 } as const;
 
-const aiProps: Omit<AiPanelProps, 'status'> = {
-  failedResults: [],
-  preview: { kind: 'idle' },
-  assist: { kind: 'idle' },
-  contextFrom: 'preview',
-  acceptedIds: [],
-  canRequest: true,
-  onPreview: () => undefined,
-  onAssist: () => undefined,
-  onAccept: () => undefined,
-};
-
 describe('AppShell', () => {
-  it('shows OK state with FALLBACK and AI disabled', () => {
+  it('shows OK state with FALLBACK and no AI chip', () => {
     const html = shell({ health: ok });
     expect(html).toContain('Backend: OK v0.1.0');
     expect(html).toContain('Data source: FALLBACK (synthetic)');
-    expect(html).toContain('AI: disabled');
+    expect(html).not.toContain('AI:');
   });
   it('shows the error state', () => {
     const html = shell({ health: { kind: 'error', message: 'Backend unreachable' } });
@@ -43,31 +30,20 @@ describe('AppShell', () => {
   it('shows the loading state', () => {
     expect(shell()).toContain('Backend: checking…');
   });
-  it('lists the nine workspace views, with a divider before AI Assistant', () => {
+  it('lists the eight workspace views and no AI Assistant entry', () => {
     const html = shell({ health: ok });
     const nav = html.slice(html.indexOf('aria-label="Workspace"'), html.indexOf('</nav>'));
-    for (const label of ['Overview', 'Collections', 'API Client', 'Test Designer', 'Test Runner', 'Reports', 'Playwright Export', 'AI Assistant', 'Security &amp; Settings']) {
+    for (const label of ['Overview', 'Collections', 'API Client', 'Test Designer', 'Test Runner', 'Reports', 'Playwright Export', 'Security &amp; Settings']) {
       expect(nav).toContain(`>${label}</span>`);
     }
-    expect(nav.indexOf('role="separator"')).toBeGreaterThan(nav.indexOf('>Playwright Export<'));
-    expect(nav.indexOf('role="separator"')).toBeLessThan(nav.indexOf('>AI Assistant<'));
-    expect(html).not.toContain('Not implemented in W0');
+    expect(nav.match(/<button/g)).toHaveLength(8);
+    expect(nav).not.toContain('AI Assistant');
+    expect(nav).not.toContain('role="separator"');
   });
   it('marks exactly the active view as the current page', () => {
     const html = shell({ view: 'reports' });
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toMatch(/class="nav-reports"[^>]*aria-current="page"/);
-  });
-  it('renders the AI view content, with its loading state and no placeholder', () => {
-    const html = shell({ health: ok, view: 'ai', children: <AiPanel {...aiProps} status={{ kind: 'loading' }} /> });
-    expect(html).toContain('AI Assistant');
-    expect(html).toContain('AI mode loading…');
-    expect(html).not.toContain('Not implemented in W0');
-  });
-  it('renders the given AI content instead of any default AI section', () => {
-    const html = shell({ health: ok, view: 'ai', children: <p>AIPANEL</p> });
-    expect(html).toContain('AIPANEL');
-    expect(html).not.toContain('AI mode loading…');
   });
   it('renders children in main and the explorer only when given', () => {
     const html = shell({ children: <p>CHILD</p> });

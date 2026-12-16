@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { aiAssistResponse, aiDisabledStatus, aiPreview, exportResponse, runDetail } from '../components/fixtures.js';
-import { executeRequest, exportPlaywright, generateTests, getAiStatus, importSpec, listCollections, previewAiContext, requestAiAssist, runTests } from './studio-client.js';
+import { exportResponse, runDetail } from '../components/fixtures.js';
+import { executeRequest, exportPlaywright, generateTests, importSpec, listCollections, runTests } from './studio-client.js';
 
 const json = (b: unknown, status = 200): Response => new Response(JSON.stringify(b), { status });
 const collection = {
@@ -95,33 +95,5 @@ describe('studio client', () => {
     const env = { error: { code: 'VALIDATION_FAILED', message: 'Invalid export request' } };
     expect(await exportPlaywright(req, () => Promise.resolve(json(env, 400)))).toEqual({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid export request' } });
     expect(await exportPlaywright(req, () => Promise.resolve(json({ filename: 'x' })))).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
-  });
-
-  describe('AI', () => {
-    const req = { action: 'coverage-suggestions', collectionId: 'c', operationId: 'o', environmentId: 'e' } as const;
-    it('getAiStatus GETs /api/ai/status', async () => {
-      const f = vi.fn().mockResolvedValue(json(aiDisabledStatus));
-      expect(await getAiStatus(f)).toEqual({ ok: true, data: aiDisabledStatus });
-      expect(f.mock.calls[0]?.[0]).toBe('/api/ai/status');
-    });
-    it('previewAiContext and requestAiAssist POST the request body to their routes', async () => {
-      const preview = vi.fn().mockResolvedValue(json(aiPreview));
-      expect(await previewAiContext(req, preview)).toEqual({ ok: true, data: aiPreview });
-      const assist = vi.fn().mockResolvedValue(json(aiAssistResponse));
-      expect(await requestAiAssist(req, assist)).toEqual({ ok: true, data: aiAssistResponse });
-      for (const [f, path] of [[preview, '/api/ai/context'], [assist, '/api/ai/assist']] as const) {
-        expect(f.mock.calls[0]?.[0]).toBe(path);
-        const init = f.mock.calls[0]?.[1] as RequestInit;
-        expect([init.method, JSON.parse(init.body as string)]).toEqual(['POST', req]);
-      }
-    });
-    it('maps AI_DISABLED, AI_UNAVAILABLE and AI_OUTPUT_INVALID envelopes; a malformed body is BAD_RESPONSE', async () => {
-      for (const [status, code] of [[503, 'AI_DISABLED'], [503, 'AI_UNAVAILABLE'], [502, 'AI_OUTPUT_INVALID']] as const) {
-        const env = { error: { code, message: 'm' } };
-        expect(await requestAiAssist(req, () => Promise.resolve(json(env, status)))).toEqual({ ok: false, error: { code, message: 'm' } });
-      }
-      expect(await requestAiAssist(req, () => Promise.resolve(json({ summary: 'x' })))).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
-      expect(await getAiStatus(() => Promise.resolve(json({ mode: 'bogus' })))).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
-    });
   });
 });

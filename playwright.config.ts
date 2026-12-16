@@ -9,7 +9,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'npx tsx apps/server/src/index.ts',
-      env: { PORT: '3101', HOST: '127.0.0.1', AI_MODE: 'disabled' },
+      env: { PORT: '3101', HOST: '127.0.0.1' },
       url: 'http://127.0.0.1:3101/api/health',
       reuseExistingServer: false,
       timeout: 60_000,

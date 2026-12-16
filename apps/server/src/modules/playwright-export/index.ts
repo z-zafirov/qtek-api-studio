@@ -7,7 +7,7 @@ import {
   type ExportSetup,
   type TargetConfig,
 } from '@studio/contracts';
-import { prepareRun, type ProposalLookup } from '../test-runs/prepare.js';
+import { prepareRun } from '../test-runs/prepare.js';
 import type { SyntheticPairwiseFixture } from '../test-design/synthetic-fixture.js';
 import { planCases } from './plan.js';
 import { renderSuite } from './render.js';
@@ -18,8 +18,6 @@ export interface ExportInput {
   collection: ApiCollection | undefined;
   registry: readonly TargetConfig[];
   syntheticPairwise: SyntheticPairwiseFixture;
-  /** Server-issued AI proposals; a reviewed one exports, an unreviewed one becomes `test.skip` (D-30 (2)). */
-  proposals?: ProposalLookup;
 }
 
 const MAX_WARNINGS = 100;

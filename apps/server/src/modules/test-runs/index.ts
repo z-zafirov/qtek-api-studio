@@ -16,7 +16,7 @@ import type { RequestExecutor } from '../execution/index.js';
 import { buildReport } from '../reporting/index.js';
 import type { SyntheticPairwiseFixture } from '../test-design/synthetic-fixture.js';
 import { classifyCase, type CaseOutcome } from './classify.js';
-import { prepareRun, type PreparedCase, type ProposalLookup } from './prepare.js';
+import { prepareRun, type PreparedCase } from './prepare.js';
 import { createRunStore, type RunStore } from './store.js';
 
 export interface TestRunnerDeps {
@@ -25,8 +25,6 @@ export interface TestRunnerDeps {
   collections: Pick<CollectionStore, 'get'>;
   registry: readonly TargetConfig[];
   syntheticPairwise: SyntheticPairwiseFixture;
-  /** Server-issued AI proposals; absent means only `designTests` output can run. */
-  proposals?: ProposalLookup;
   runs?: RunStore;
   clock?: () => number;
   now?: () => Date;
@@ -38,6 +36,8 @@ export interface TestRunnerDeps {
 export interface TestRunner {
   startTestRun(req: RunTestsRequest): Promise<TestRunDetail>;
   getRun(id: string): TestRunDetail | undefined;
+  /** Stored runs, newest first. */
+  listRuns(): TestRunDetail[];
 }
 
 /** Explicit field list: nothing the client sent beyond the case's own request reaches the executor. */
@@ -94,7 +94,6 @@ export function createTestRunner(deps: TestRunnerDeps): TestRunner {
       if (inFlight) throw new AppError(409, 'RUN_IN_PROGRESS', 'A test run is already in progress');
       const prepared = prepareRun({ request: req, collection: deps.collections.get(req.collectionId), registry: deps.registry,
         syntheticPairwise: deps.syntheticPairwise,
-        ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),
       });
       inFlight = true;
       let dangling: Promise<unknown> | undefined;
@@ -155,5 +154,6 @@ export function createTestRunner(deps: TestRunnerDeps): TestRunner {
       }
     },
     getRun: (id) => runs.get(id),
+    listRuns: () => runs.list(),
   };
 }

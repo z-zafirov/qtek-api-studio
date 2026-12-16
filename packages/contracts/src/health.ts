@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AiModeSchema, DataSourceSchema } from './modes.js';
+import { DataSourceSchema } from './modes.js';
 
 export const HealthResponseSchema = z
   .object({
@@ -7,7 +7,7 @@ export const HealthResponseSchema = z
     service: z.literal('secure-ai-api-test-studio'),
     version: z.string().min(1),
     timestamp: z.string().datetime(),
-    modes: z.object({ ai: AiModeSchema, dataSource: DataSourceSchema }).strict(),
+    modes: z.object({ dataSource: DataSourceSchema }).strict(),
   })
   .strict();
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;

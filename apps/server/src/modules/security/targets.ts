@@ -86,11 +86,3 @@ export function toEnvironmentSummary(t: TargetConfig): EnvironmentSummary {
     allowedMethods: [...t.allowedMethods],
   };
 }
-
-/**
- * E4-approved internal AI endpoints only; never public. Empty: no E4 handoff exists, so `AI_MODE=live` stays refused.
- * Never merge it into the execution registry: `/api/environments` and the Playwright export list every enabled execution entry.
- */
-export function buildAiProviderRegistry(): TargetConfig[] {
-  return TargetRegistrySchema.parse([]);
-}

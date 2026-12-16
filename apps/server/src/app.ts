@@ -3,9 +3,6 @@ import express, { type Express, type Router } from 'express';
 import type { ServerConfig } from './config/env.js';
 import { errorMiddleware, notFound } from './http/errors.js';
 import { securityHeaders } from './http/security-headers.js';
-import { createAiService } from './modules/ai/index.js';
-import { createProposalStore } from './modules/ai/proposal-store.js';
-import { resolveAiProvider, type AiProvider, type ResolvedAiProvider } from './modules/ai/provider.js';
 import { createCollectionStore } from './modules/collections/index.js';
 import { OUTBOUND_HTTP_POLICY, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
 import { createOpenApiImporter } from './modules/openapi-import/index.js';
@@ -13,8 +10,7 @@ import { createTestRunner, type TestRunnerDeps } from './modules/test-runs/index
 import { loadSyntheticPairwiseFixture, type SyntheticPairwiseFixture } from './modules/test-design/synthetic-fixture.js';
 import { createInMemoryCredentialStore, type CredentialStore } from './modules/security/credentials.js';
 import type { OutboundOptions } from './modules/security/outbound-http.js';
-import { buildAiProviderRegistry, buildExecutionRegistry, buildSpecSourceRegistry } from './modules/security/targets.js';
-import { createAiRouter } from './routes/ai.js';
+import { buildExecutionRegistry, buildSpecSourceRegistry } from './modules/security/targets.js';
 import { createCollectionsRouter } from './routes/collections.js';
 import { createCredentialsRouter } from './routes/credentials.js';
 import { createEnvironmentsRouter } from './routes/environments.js';
@@ -41,8 +37,6 @@ export interface AppDeps {
   syntheticPairwise?: SyntheticPairwiseFixture;
   /** Test-only: never passed by the entry point. */
   testRuns?: Partial<Pick<TestRunnerDeps, 'runTimeoutMs' | 'newRunId' | 'clock'>>;
-  /** Test-only: never passed by the entry point. `null` forces disabled; a provider overrides resolution and reports its own mode. */
-  ai?: { provider?: AiProvider | null; timeoutMs?: number };
   /** Test-only: never passed by the entry point. */
   extraRouters?: Router[];
 }
@@ -67,31 +61,13 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.credentialResolver === undefined ? {} : { credentialResolver: deps.credentialResolver }),
     outbound,
   });
-  const proposals = createProposalStore();
   const runner = createTestRunner({
     executor,
     collections,
     registry,
     syntheticPairwise,
-    proposals: proposals.lookup,
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...deps.testRuns,
-  });
-
-  const resolved: ResolvedAiProvider =
-    deps.ai?.provider === null
-      ? { kind: 'disabled' }
-      : deps.ai?.provider !== undefined
-        ? { kind: 'ready', provider: deps.ai.provider }
-        : resolveAiProvider(deps.config.aiMode, buildAiProviderRegistry());
-  const ai = createAiService({
-    mode: deps.config.aiMode,
-    provider: resolved,
-    collections,
-    runs: runner,
-    registry,
-    proposals,
-    ...(deps.ai?.timeoutMs === undefined ? {} : { timeoutMs: deps.ai.timeoutMs }),
   });
 
   const app = express();
@@ -102,7 +78,7 @@ export function createApp(deps: AppDeps): Express {
   // Same for the run route: its own 1 MB parser, because schema assertions inflate the body.
   app.use('/api', createTestRunsRouter({ runner }));
   // Export carries its own 1 MB parser too. It never executes, so it never takes the run lock.
-  app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise, proposals: proposals.lookup }));
+  app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise }));
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', createHealthRouter({ config: deps.config, now, registry }));
   app.use('/api', createCollectionsRouter({ collections }));
@@ -110,7 +86,6 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', createCredentialsRouter({ credentialStore }));
   app.use('/api', createExecutionRouter({ executor }));
   app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise }));
-  app.use('/api', createAiRouter({ ai }));
   for (const router of deps.extraRouters ?? []) app.use('/api', router);
   app.use('/api', notFound);
   app.use(errorMiddleware);

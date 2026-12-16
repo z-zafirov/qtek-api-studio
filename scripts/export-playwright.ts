@@ -118,7 +118,7 @@ async function main(): Promise<number> {
     const fallback = await startTestServer(counted);
     servers.push(fallback);
     const registry = buildExecutionRegistry({ chargeDemoEnabled: false }).map((t): TargetConfig => (t.id === 'charge-fallback' ? { ...t, origin: fallback.baseUrl } : t));
-    const studio = await startTestServer(createApp({ config: { host: '127.0.0.1', port: 0, aiMode: 'disabled', chargeDemoEnabled: false }, registry, specSources: [] }));
+    const studio = await startTestServer(createApp({ config: { host: '127.0.0.1', port: 0, chargeDemoEnabled: false }, registry, specSources: [] }));
     servers.push(studio);
 
     const results: SuiteResult[] = [];
@@ -136,7 +136,7 @@ async function main(): Promise<number> {
     );
 
     if (chargeEnabled) {
-      const charge = await startTestServer(createApp({ config: { host: '127.0.0.1', port: 0, aiMode: 'disabled', chargeDemoEnabled: true }, specSources: [] }));
+      const charge = await startTestServer(createApp({ config: { host: '127.0.0.1', port: 0, chargeDemoEnabled: true }, specSources: [] }));
       servers.push(charge);
       results.push(
         await suite({

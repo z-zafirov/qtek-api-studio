@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { aiMockStatus, fixtureCollection, runDetail } from './fixtures.js';
+import { fixtureCollection, runDetail } from './fixtures.js';
 import { OverviewPanel, type OverviewPanelProps } from './OverviewPanel.js';
 
 const render = (over: Partial<OverviewPanelProps> = {}): string =>
@@ -34,13 +34,8 @@ describe('OverviewPanel', () => {
     expect(html).toContain(`<p class="kpi-value">${report.counts.failed}</p><p class="muted">${report.counts.errors} error</p>`);
     expect(html).toContain(`${report.operationCoverage.executed} of ${report.operationCoverage.imported} imported operations`);
     expect(html).toContain(`aria-valuenow="${(report.operationCoverage.value ?? NaN) * 100}"`);
-    expect(html).toContain('Corporate AI is not configured.');
+    expect(html).not.toMatch(/\bAI\b/);
     expect(html).not.toContain('another collection');
     expect(render({ collection: { ...fixtureCollection, id: 'col_2' }, run: { kind: 'result', run: runDetail } })).toContain('Run belongs to another collection');
-  });
-  it('shows the AI state the server reports next to a run', () => {
-    const html = render({ collection: fixtureCollection, run: { kind: 'result', run: runDetail }, aiMode: 'mock', aiStatus: { kind: 'ok', status: aiMockStatus } });
-    expect(html).toContain('MOCK');
-    expect(html).not.toContain('Corporate AI is not configured');
   });
 });

@@ -16,7 +16,8 @@ Modular monolith, npm workspaces:
 packages/contracts   Zod schemas + types — single source of truth, consumed via built dist
 apps/server          Express API; owns ALL outbound traffic and secrets
   src/modules/       openapi-import, collections, execution, test-design, assertions,
-                     test-runs, reporting, playwright-export, ai, security
+                     test-runs, reporting, playwright-export, security
+apps/mcp             stdio MCP server for Claude Code; thin client of /api on loopback
 apps/web             React + Vite UI; talks only to relative /api, never to targets
 fixtures/            fallback/ (synthetic, FALLBACK) and charge/ (empty, awaiting E2)
 tests/               api/ (Playwright, API-only) and fixtures/ (Vitest)
@@ -41,7 +42,7 @@ scripts/ docs/
 - Never follow redirects (`OUTBOUND_HTTP_POLICY.redirect === 'manual'`); never resolve external `$ref`s.
 - Secrets live server-side only: never in logs, prompts, exports, Git or browser storage.
 - No production credentials, ever.
-- Only approved corporate AI; `AI_MODE=live` is refused until a provider is approved; mock/disabled is always visible in the UI.
+- Only approved corporate AI (Claude Code) and only through `apps/mcp`: loopback Studio API only, no URL, header, credential or `reviewed` input, untrusted-data notice and size caps on every result. The product embeds no AI provider.
 - Never invent Charge URLs, endpoints, auth or response codes. Charge is unverified until the E2 handoff.
 - Fixtures are labelled FALLBACK.
 - Never weaken a security policy, rule or validation script to make a check pass; fix the code instead.

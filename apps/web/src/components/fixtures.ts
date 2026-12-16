@@ -1,4 +1,4 @@
-import type { AiAssistResponse, AiContextPreviewResponse, AiStatusResponse, ApiCollection, ApiOperation, ExportPlaywrightResponse, GenerateTestsResponse, TestRunDetail, TestRunResult } from '@studio/contracts';
+import type { ApiCollection, ApiOperation, ExportPlaywrightResponse, GenerateTestsResponse, TestRunDetail, TestRunResult } from '@studio/contracts';
 
 export const param = (name: string, location: 'path' | 'query' | 'header', over: Record<string, unknown> = {}) => ({
   name,
@@ -215,60 +215,4 @@ export const exportResponse: ExportPlaywrightResponse = {
     command: 'STUDIO_ENVIRONMENT_ID=charge-fallback npx playwright test studio-charge-fallback-col-1.spec.ts',
     notes: ['The suite is API-only: no browser is needed.'],
   },
-};
-
-/** MOCK fixtures: deterministic stand-ins for the server's mock provider, never model output. */
-export const aiMockStatus: AiStatusResponse = {
-  mode: 'mock',
-  label: 'MOCK',
-  available: true,
-  provider: { id: 'mock', label: 'Mock (deterministic, not an AI model)' },
-  actions: ['failure-analysis', 'coverage-suggestions'],
-  limitations: ['Mock output is deterministic and not produced by an AI model', 'Proposals need review before they can run; assistance never executes a request'],
-};
-
-export const aiDisabledStatus: AiStatusResponse = {
-  mode: 'disabled',
-  label: 'DISABLED',
-  available: false,
-  provider: null,
-  actions: [],
-  limitations: ['AI is disabled (AI_MODE=disabled); nothing is sent', 'The context preview still works'],
-};
-
-export const aiCoverageContext: AiAssistResponse['context'] = {
-  kind: 'coverage-suggestions',
-  environmentId: 'charge-fallback',
-  operation: {
-    operationId: 'getStation',
-    method: 'GET',
-    path: '/fallback/v1/stations/{stationId}',
-    requiresAuth: false,
-    hasRequestBody: false,
-    parameters: [{ name: 'stationId', in: 'path', required: true, constraints: { type: 'string' } }],
-    documentedStatusCodes: [200, 404],
-  },
-};
-
-export const aiPreview: AiContextPreviewResponse = { mode: 'mock', label: 'MOCK', context: aiCoverageContext };
-
-export const aiAssistResponse: AiAssistResponse = {
-  action: 'coverage-suggestions',
-  mode: 'mock',
-  label: 'MOCK',
-  context: aiCoverageContext,
-  summary: 'MOCK coverage suggestions for GET /fallback/v1/stations/{stationId}: 2 suggestion(s), 1 proposed test(s)',
-  suggestions: ['MOCK: consider boundary values for path.stationId (type string)', 'MOCK: documented status codes: 200, 404'],
-  proposedTests: [
-    {
-      id: 'ai_0123456789abcdef',
-      operationId: 'getStation',
-      category: 'positive',
-      request: { operationId: 'getStation', environmentId: 'charge-fallback', pathParams: { stationId: 'mock' }, queryParams: {}, headers: {} },
-      assertions: [{ type: 'status', expected: 200 }],
-      requiresReview: true,
-      rationale: 'MOCK: positive case expecting documented status 200',
-    },
-  ],
-  rejected: [{ index: 1, reason: 'Proposals may not set headers' }],
 };

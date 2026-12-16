@@ -6,7 +6,7 @@ try {
   const config = loadServerConfig(process.env);
   try {
     await listenOrReject(createApp({ config }), config.port, config.host);
-    console.log(`Server listening on http://${config.host}:${config.port} (AI: ${config.aiMode})`);
+    console.log(`Server listening on http://${config.host}:${config.port}`);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code ?? 'UNKNOWN';
     console.error(`Cannot listen on ${config.host}:${config.port}: ${code}`);

@@ -1,6 +1,6 @@
 import { MAX_CASES_PER_RUN, type ApiCollection, type ApiOperation, type EnvironmentSummary, type GenerateTestsResponse } from '@studio/contracts';
 import { describe, expect, it } from 'vitest';
-import { aiAssistResponse, aiMockStatus, aiPreview, exportResponse, generateResponse, runDetail } from '../components/fixtures.js';
+import { exportResponse, generateResponse, runDetail } from '../components/fixtures.js';
 import {
   activeEnvironment,
   bodyJsonError,
@@ -22,7 +22,6 @@ import {
   toExecuteRequest,
   toExportRequest,
   type ResultFilter,
-  selectableCases,
   type StudioState,
   type StudioView,
 } from './studio-state.js';
@@ -413,7 +412,7 @@ describe('export state', () => {
 });
 
 describe('ui state (view and tabs)', () => {
-  const views: StudioView[] = ['overview', 'collections', 'client', 'designer', 'runner', 'reports', 'export', 'ai', 'security'];
+  const views: StudioView[] = ['overview', 'collections', 'client', 'designer', 'runner', 'reports', 'export', 'security'];
   const busy: StudioState = {
     ...initialStudioState,
     activeCollection: collection(),
@@ -487,98 +486,5 @@ describe('ui state (view and tabs)', () => {
     const environments: EnvironmentSummary[] = [{ id: 'e', label: 'E', status: 'enabled', verification: 'synthetic-fallback', mode: 'offline', allowedMethods: ['GET'] }];
     expect(activeEnvironment({ ...busy, environments })?.label).toBe('E');
     expect(activeEnvironment({ ...initialStudioState, environments })).toBeUndefined();
-  });
-});
-
-describe('ai state', () => {
-  const [needsReview, plain] = generateResponse.cases as [(typeof generateResponse.cases)[number], (typeof generateResponse.cases)[number]];
-  const proposal = aiAssistResponse.proposedTests[0] as (typeof aiAssistResponse.proposedTests)[number];
-  const selected = (): StudioState => {
-    const base: StudioState = { ...initialStudioState, environments: envs, loadToken: 1 };
-    const imported = studioReducer(base, { type: 'import-succeeded', token: 1, response: { collection: collection(), warnings: [] } });
-    return studioReducer(imported, { type: 'operation-selected', operationId: 'getStation' });
-  };
-  const designed = (): StudioState => studioReducer(studioReducer(selected(), { type: 'design-started', token: 5 }), { type: 'design-succeeded', token: 5, response: generateResponse });
-  const assisted = (s: StudioState = designed()): StudioState => studioReducer(studioReducer(s, { type: 'ai-assist-started', token: 7 }), { type: 'ai-assist-succeeded', token: 7, response: aiAssistResponse });
-  const accepted = (s: StudioState = assisted()): StudioState => studioReducer(s, { type: 'ai-proposal-accepted', caseId: proposal.id });
-
-  it('loads the status or its failure', () => {
-    expect(initialStudioState.ai.status).toEqual({ kind: 'loading' });
-    expect(studioReducer(initialStudioState, { type: 'ai-status-loaded', status: aiMockStatus }).ai.status).toEqual({ kind: 'ok', status: aiMockStatus });
-    expect(studioReducer(initialStudioState, { type: 'ai-status-failed', error: { code: 'NETWORK', message: 'm' } }).ai.status).toMatchObject({ kind: 'error' });
-  });
-  it('moves preview and assist through loading, result and failure, dropping stale tokens', () => {
-    const previewing = studioReducer(selected(), { type: 'ai-preview-started', token: 3 });
-    expect(previewing.ai.preview).toEqual({ kind: 'loading' });
-    expect(studioReducer(previewing, { type: 'ai-preview-succeeded', token: 2, response: aiPreview }).ai.preview).toEqual({ kind: 'loading' });
-    expect(studioReducer(previewing, { type: 'ai-preview-succeeded', token: 3, response: aiPreview }).ai.preview).toEqual({ kind: 'result', result: aiPreview });
-    expect(studioReducer(previewing, { type: 'ai-preview-failed', token: 3, error: { code: 'X', message: 'm' } }).ai.preview).toMatchObject({ kind: 'error' });
-    const assisting = studioReducer(selected(), { type: 'ai-assist-started', token: 4 });
-    expect(studioReducer(assisting, { type: 'ai-assist-succeeded', token: 3, response: aiAssistResponse }).ai.assist).toEqual({ kind: 'loading' });
-    expect(studioReducer(assisting, { type: 'ai-assist-failed', token: 3, error: { code: 'AI_DISABLED', message: 'm' } }).ai.assist).toEqual({ kind: 'loading' });
-    expect(studioReducer(assisting, { type: 'ai-assist-failed', token: 4, error: { code: 'AI_DISABLED', message: 'm' } }).ai.assist).toMatchObject({ kind: 'error', error: { code: 'AI_DISABLED' } });
-  });
-  it('starting one request cannot strand the other in a spinner', () => {
-    const both = studioReducer(studioReducer(selected(), { type: 'ai-assist-started', token: 4 }), { type: 'ai-preview-started', token: 5 });
-    expect(both.ai.assist).toEqual({ kind: 'idle' });
-    expect(both.ai.preview).toEqual({ kind: 'loading' });
-  });
-  it('"What is sent" follows whichever result finished last', () => {
-    const previewed = studioReducer(studioReducer(assisted(), { type: 'ai-preview-started', token: 8 }), { type: 'ai-preview-succeeded', token: 8, response: aiPreview });
-    expect(previewed.ai.contextFrom).toBe('preview');
-    expect(previewed.ai.assist).toEqual({ kind: 'result', result: aiAssistResponse });
-    expect(assisted(previewed).ai.contextFrom).toBe('assist');
-  });
-  it('an assist result changes neither the selection, the review marks nor the accepted proposals', () => {
-    const before = toggledOne(designed());
-    const after = assisted(before);
-    expect([after.selectedCaseIds, after.reviewedCaseIds, after.ai.acceptedProposals]).toEqual([before.selectedCaseIds, before.reviewedCaseIds, []]);
-    expect(after.ai.assist).toEqual({ kind: 'result', result: aiAssistResponse });
-  });
-  function toggledOne(s: StudioState): StudioState {
-    return studioReducer(s, { type: 'case-toggled', caseId: plain.id });
-  }
-  it('accepting selects the proposal but never marks it reviewed', () => {
-    const next = accepted();
-    expect(next.ai.acceptedProposals).toEqual([proposal]);
-    expect(next.selectedCaseIds).toEqual([proposal.id]);
-    expect(next.reviewedCaseIds).toEqual([]);
-    expect(selectableCases(next).map((c) => c.id)).toEqual([...generateResponse.cases.map((c) => c.id), proposal.id]);
-    expect(accepted(next)).toEqual(next);
-  });
-  it('accepting an id that is not in the current assist result is a no-op', () => {
-    expect(studioReducer(assisted(), { type: 'ai-proposal-accepted', caseId: 'ai_ffffffffffffffff' })).toEqual(assisted());
-    expect(studioReducer(designed(), { type: 'ai-proposal-accepted', caseId: proposal.id })).toEqual(designed());
-  });
-  it('the reviewed mark works on an accepted proposal, and the run request carries reviewed:false until then', () => {
-    const next = accepted();
-    expect(toRunRequest(next)?.cases).toEqual([{ ...proposal, reviewed: false }]);
-    const reviewed = studioReducer(next, { type: 'case-reviewed', caseId: proposal.id });
-    expect(reviewed.reviewedCaseIds).toEqual([proposal.id]);
-    expect(toRunRequest(reviewed)?.cases).toEqual([{ ...proposal, reviewed: true }]);
-    expect(toExportRequest(next)).toBeUndefined();
-    expect(toExportRequest(reviewed)).toBeDefined();
-  });
-  it('case-toggled deselects an accepted proposal; the run request keeps design cases first', () => {
-    const both = studioReducer(accepted(), { type: 'case-toggled', caseId: needsReview.id });
-    expect(toRunRequest(both)?.cases.map((c) => c.id)).toEqual([needsReview.id, proposal.id]);
-    expect(studioReducer(both, { type: 'case-toggled', caseId: proposal.id }).selectedCaseIds).toEqual([needsReview.id]);
-  });
-  it('without a design result the run request uses the active collection and the draft environment', () => {
-    const request = toRunRequest(accepted(assisted(selected())));
-    expect(request).toMatchObject({ collectionId: 'col_1', environmentId: 'charge-fallback', cases: [{ id: proposal.id, reviewed: false }] });
-  });
-  it('operation-selected, an environment change and a new import clear accepted proposals and AI results', () => {
-    const dirty = accepted();
-    const cleared = { ai: { preview: { kind: 'idle' }, assist: { kind: 'idle' }, acceptedProposals: [] }, selectedCaseIds: [] };
-    expect(studioReducer(dirty, { type: 'operation-selected', operationId: 'getStation' })).toMatchObject(cleared);
-    expect(studioReducer(dirty, { type: 'draft-changed', patch: { environmentId: 'charge-demo' } })).toMatchObject(cleared);
-    expect(studioReducer({ ...dirty, loadToken: 2 }, { type: 'collection-opened', token: 2, collection: dirty.activeCollection as ApiCollection })).toMatchObject(cleared);
-    expect(studioReducer(dirty, { type: 'operation-selected', operationId: 'getStation' }).ai.status).toEqual(dirty.ai.status);
-  });
-  it('a stale assist result is dropped after the selection changed', () => {
-    const inFlight = studioReducer(selected(), { type: 'ai-assist-started', token: 7 });
-    const moved = studioReducer(inFlight, { type: 'operation-selected', operationId: 'getStation' });
-    expect(studioReducer(moved, { type: 'ai-assist-succeeded', token: 7, response: aiAssistResponse }).ai.assist).toEqual({ kind: 'idle' });
   });
 });

@@ -3,7 +3,6 @@ import { z } from 'zod';
 export interface ServerConfig {
   host: string;
   port: number;
-  aiMode: 'disabled' | 'mock';
   chargeDemoEnabled: boolean;
 }
 
@@ -28,18 +27,6 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     else issues.push('PORT must be an integer between 1 and 65535');
   }
 
-  let aiMode: ServerConfig['aiMode'] = 'disabled';
-  const rawMode = env['AI_MODE'];
-  if (rawMode !== undefined && rawMode !== '') {
-    if (rawMode === 'live') {
-      issues.push('AI_MODE=live requires an approved corporate AI provider; none is configured in W0');
-    } else if (rawMode === 'mock' || rawMode === 'disabled') {
-      aiMode = rawMode;
-    } else {
-      issues.push('AI_MODE must be one of: disabled, mock');
-    }
-  }
-
   let chargeDemoEnabled = false;
   const rawCharge = env['CHARGE_DEMO_ENABLED'];
   if (rawCharge !== undefined && rawCharge !== '') {
@@ -48,5 +35,5 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
   }
 
   if (issues.length > 0) throw new ConfigError(issues);
-  return { host, port, aiMode, chargeDemoEnabled };
+  return { host, port, chargeDemoEnabled };
 }
