@@ -26,15 +26,20 @@ export function redactText(text: string, secrets: readonly string[]): string {
   return out;
 }
 
-/** Deep copy with sensitive keys masked and known secret values removed from every string. */
-export function redactJson(value: unknown, secrets: readonly string[]): unknown {
+/** Deep copy with sensitive keys masked (plus `extraKeys`, case-insensitive) and known secret values removed from every string. */
+export function redactJson(value: unknown, secrets: readonly string[], extraKeys: readonly string[] = []): unknown {
+  const masked = extraKeys.length === 0 ? REDACTED_KEYS : new Set([...REDACTED_KEYS, ...extraKeys.map((k) => k.toLowerCase())]);
+  return redactWith(value, secrets, masked);
+}
+
+function redactWith(value: unknown, secrets: readonly string[], masked: ReadonlySet<string>): unknown {
   if (typeof value === 'string') return redactText(value, secrets);
-  if (Array.isArray(value)) return value.map((v) => redactJson(v, secrets));
+  if (Array.isArray(value)) return value.map((v) => redactWith(v, secrets, masked));
   if (typeof value === 'object' && value !== null) {
     const out: Record<string, unknown> = {};
     for (const [key, v] of Object.entries(value)) {
       Object.defineProperty(out, redactText(key, secrets), {
-        value: REDACTED_KEYS.has(key.toLowerCase()) ? REDACTED : redactJson(v, secrets),
+        value: masked.has(key.toLowerCase()) ? REDACTED : redactWith(v, secrets, masked),
         enumerable: true,
         writable: true,
         configurable: true,

@@ -152,6 +152,20 @@ beforeAll(async () => {
       registry,
       specSources: [],
       credentialStore: store,
+      authConfig: {
+        profiles: [],
+        configErrors: {},
+        rules: [
+          {
+            id: 'secure-get',
+            environmentId: envId,
+            api: { title: 'W5 security demo (synthetic)', version: '1' },
+            operations: [{ method: 'GET', path: '/secure' }],
+            credentialRefs: ['ref1'],
+            note: 'test setup',
+          },
+        ],
+      },
       credentialResolver: () => ({ scheme: 'bearer', value: canary }),
     }),
   );

@@ -109,4 +109,52 @@ describe('generateCollection', () => {
     expect(collection.operations[0]?.parameters.map((p) => p.serialization.supported)).toEqual([false, false, false]);
     expect(warnings).toHaveLength(3);
   });
+  it('records operation vs global security source and explicit anonymous', () => {
+    const { collection } = gen({
+      security: [{ g: [] }],
+      paths: {
+        '/a': { get: { responses: ok }, post: { security: [], responses: ok }, put: { security: [{ o: ['s'] }], responses: ok } },
+      },
+    });
+    const by = (m: string) => collection.operations.find((o) => o.method === m);
+    expect(by('GET')).toMatchObject({ securitySource: 'global', requiresAuth: true });
+    expect(by('POST')).toMatchObject({ securitySource: 'operation', security: [], requiresAuth: false });
+    expect(by('PUT')).toMatchObject({ securitySource: 'operation', requiresAuth: true });
+    expect(collection.globalSecurity).toEqual([{ schemes: [{ name: 'g', scopes: [] }] }]);
+    const none = gen({ paths: { '/a': { get: { responses: ok } } } }).collection;
+    expect(none.operations[0]?.securitySource).toBe('none');
+    expect(none.globalSecurity).toEqual([]);
+  });
+  it('marks optional {} auth as authOptional without requiresAuth', () => {
+    const { collection } = gen({ paths: { '/a': { get: { security: [{}, { k: [] }], responses: ok }, post: { security: [{}], responses: ok } } } });
+    expect(collection.operations[0]).toMatchObject({ authOptional: true, requiresAuth: false });
+    expect(collection.operations[1]).toMatchObject({ authOptional: false, requiresAuth: false });
+  });
+  it('captures oauth2 flows, tokenUrl and scopes', () => {
+    const { collection } = gen({
+      components: {
+        securitySchemes: {
+          o: {
+            type: 'oauth2',
+            flows: { clientCredentials: { tokenUrl: 'https://t.example/token', scopes: { read: 'Read it', bare: 3 } } },
+          },
+          oidc: { type: 'openIdConnect', openIdConnectUrl: 'https://i.example/.well-known/openid-configuration' },
+        },
+      },
+      paths: {},
+    });
+    const o = collection.securitySchemes.find((s) => s.name === 'o');
+    expect(o?.flows).toEqual([
+      { type: 'clientCredentials', tokenUrl: 'https://t.example/token', scopes: [{ name: 'read', description: 'Read it' }, { name: 'bare' }] },
+    ]);
+    expect(collection.securitySchemes.find((s) => s.name === 'oidc')?.openIdConnectUrl).toBe('https://i.example/.well-known/openid-configuration');
+  });
+  it('keeps AND within and OR across requirements', () => {
+    const { collection } = gen({ paths: { '/a': { get: { security: [{ a: [], b: ['x'] }, { c: [] }, { zz: [] }], responses: ok } } } });
+    expect(collection.operations[0]?.security).toEqual([
+      { schemes: [{ name: 'a', scopes: [] }, { name: 'b', scopes: ['x'] }] },
+      { schemes: [{ name: 'c', scopes: [] }] },
+      { schemes: [{ name: 'zz', scopes: [] }] },
+    ]);
+  });
 });

@@ -25,6 +25,20 @@ describe('ErrorEnvelopeSchema', () => {
   it('accepts the W3 code RUN_IN_PROGRESS', () => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'RUN_IN_PROGRESS', message: 'x' } }).success).toBe(true);
   });
+  it.each([
+    'AUTHORIZATION_DENIED',
+    'CONFIRMATION_REQUIRED',
+    'PRECONDITION_UNRESOLVED',
+    'AUTH_FAILED',
+    'AUTH_CONFIG_INVALID',
+  ])('accepts the auth code %s', (code) => {
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
+  });
+  it('accepts a block reason and rejects an unknown one', () => {
+    const ok = { error: { code: 'AUTHORIZATION_DENIED', message: 'x', reason: 'method-not-allowed' } };
+    expect(ErrorEnvelopeSchema.safeParse(ok).success).toBe(true);
+    expect(ErrorEnvelopeSchema.safeParse({ error: { ...ok.error, reason: 'nope' } }).success).toBe(false);
+  });
   it('rejects an unknown code', () => {
     expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'BOOM', message: 'x' } }).success).toBe(false);
   });

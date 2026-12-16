@@ -21,6 +21,8 @@ const op = (over: Partial<ApiOperation> = {}): ApiOperation => ({
   deprecated: false,
   security: [],
   requiresAuth: false,
+  securitySource: 'none',
+  authOptional: false,
   parameters: [],
   responses: {},
   ...over,

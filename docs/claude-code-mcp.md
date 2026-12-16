@@ -41,9 +41,21 @@ Control characters are stripped and strings are truncated. Lists stop at 200 ent
 "Result too large", never cut; this includes exports, so select fewer cases if an export is refused. The exported spec source
 is returned whole or not at all.
 
+## Authentication and write operations
+
+The MCP server has no tool or input for the Authentication Manager: it cannot authenticate, read profile or token state,
+choose a `credentialRef` or confirm a state-changing request. The Studio's authorization policy applies to its runs as to any
+other caller, so:
+
+- a POST, PUT, PATCH or DELETE case is refused with `CONFIRMATION_REQUIRED` (or an earlier refusal) and nothing is sent to the target;
+- a case of an operation that requires a credential needs human review, so it is never sent, even while a profile is
+  authenticated in the Studio. Operations with optional authentication run anonymously.
+
+Run these from the Studio API or UI, with the profile and confirmation they need.
+
 ## Limits
 
-The Studio server trusts the `reviewed` flag the caller sends, has no login and listens on localhost. The MCP tools never
+The Studio server trusts the `reviewed` flag the caller sends, has no caller login and listens on localhost. The MCP tools never
 send it, but Claude Code (or any local process) could call `http://127.0.0.1:3001/api` directly, for example with curl. The
 tools enforce the review gate; the server does not. Keep `HOST=127.0.0.1`, and deny Claude Code direct network calls to the
 Studio port in its permission settings if that matters to you.

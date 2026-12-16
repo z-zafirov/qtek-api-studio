@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ApiOperationSchema, SecuritySchemeSummarySchema } from './domain.js';
+import { ApiOperationSchema, SecurityRequirementSchema, SecuritySchemeSummarySchema } from './domain.js';
 
 export const CollectionProvenanceSchema = z.object({
   kind: z.enum(['file', 'spec-url', 'swagger-ui-url']),
@@ -22,6 +22,7 @@ export const ApiCollectionSchema = z.object({
   declaredServers: z.array(z.object({ url: z.string(), description: z.string().optional() })),
   tags: z.array(z.object({ name: z.string(), description: z.string().optional() })),
   securitySchemes: z.array(SecuritySchemeSummarySchema),
+  globalSecurity: z.array(SecurityRequirementSchema).default([]),
   operations: z.array(ApiOperationSchema),
 });
 export type ApiCollection = z.infer<typeof ApiCollectionSchema>;

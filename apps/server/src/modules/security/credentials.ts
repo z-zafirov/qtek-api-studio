@@ -13,3 +13,12 @@ export function createInMemoryCredentialStore(): CredentialStore {
     has: (ref) => refs.some((r) => r.id === ref),
   };
 }
+
+/** Lists configured profiles as credential refs: profile id === credentialRef. Never carries a value. */
+export function createProfileCredentialStore(profiles: readonly { id: string; label: string }[]): CredentialStore {
+  const refs: CredentialRefSummary[] = profiles.map((p) => ({ id: p.id, label: p.label }));
+  return {
+    listRefs: () => refs.map((r) => ({ ...r })),
+    has: (ref) => refs.some((r) => r.id === ref),
+  };
+}

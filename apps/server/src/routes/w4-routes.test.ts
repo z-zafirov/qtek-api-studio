@@ -95,7 +95,29 @@ beforeAll(async () => {
     allowedMethods: ['GET'],
     allowPrivateNetwork: true,
   };
-  studio = await startTestServer(createApp({ config, registry: [target], specSources: [], credentialStore: store, credentialResolver: () => ({ scheme: 'bearer', value: canary }) }));
+  studio = await startTestServer(
+    createApp({
+      config,
+      registry: [target],
+      specSources: [],
+      credentialStore: store,
+      authConfig: {
+        profiles: [],
+        configErrors: {},
+        rules: [
+          {
+            id: 'secure-get',
+            environmentId: 'charge-fallback',
+            api: { title: 'Secure demo (synthetic)', version: '1' },
+            operations: [{ method: 'GET', path: '/secure' }],
+            credentialRefs: ['ref1'],
+            note: 'test setup',
+          },
+        ],
+      },
+      credentialResolver: () => ({ scheme: 'bearer', value: canary }),
+    }),
+  );
   const imported = ImportResponseSchema.parse(await (await post('/openapi/import', { source: 'file', filename: 'x.json', content: fixtureText })).json());
   collectionId = imported.collection.id;
   listStations = await generate(collectionId, imported.collection.operations.find((o) => o.originalOperationId === 'listStations')?.id ?? '');

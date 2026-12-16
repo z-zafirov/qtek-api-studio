@@ -4,13 +4,17 @@ import type { ServerConfig } from './config/env.js';
 import { errorMiddleware, notFound } from './http/errors.js';
 import { securityHeaders } from './http/security-headers.js';
 import { createCollectionStore } from './modules/collections/index.js';
-import { OUTBOUND_HTTP_POLICY, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
+import { OUTBOUND_HTTP_POLICY, adaptCredentialResolver, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
 import { createOpenApiImporter } from './modules/openapi-import/index.js';
 import { createTestRunner, type TestRunnerDeps } from './modules/test-runs/index.js';
 import { loadSyntheticPairwiseFixture, type SyntheticPairwiseFixture } from './modules/test-design/synthetic-fixture.js';
-import { createInMemoryCredentialStore, type CredentialStore } from './modules/security/credentials.js';
+import type { AuthConfig } from './modules/security/auth-config.js';
+import { createAuthManager } from './modules/security/auth-manager.js';
+import { createAuthorizationPolicy } from './modules/security/authorization-policy.js';
+import { createProfileCredentialStore, type CredentialStore } from './modules/security/credentials.js';
 import type { OutboundOptions } from './modules/security/outbound-http.js';
 import { buildExecutionRegistry, buildSpecSourceRegistry } from './modules/security/targets.js';
+import { createAuthRouter } from './routes/auth.js';
 import { createCollectionsRouter } from './routes/collections.js';
 import { createCredentialsRouter } from './routes/credentials.js';
 import { createEnvironmentsRouter } from './routes/environments.js';
@@ -29,6 +33,10 @@ export interface AppDeps {
   /** Origins allowed for specification retrieval. Defaults to the registry built from config. */
   specSources?: readonly TargetConfig[];
   credentialStore?: CredentialStore;
+  /** Credential profiles and authorization rules. Defaults to none: unsafe methods and credentials are refused. */
+  authConfig?: AuthConfig;
+  /** Environment the credential profiles read secrets from. Defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
   /** Server-only secret source; never passed by the entry point. */
   credentialResolver?: CredentialResolver;
   /** Test seam for lookup, timeout and size limit. */
@@ -45,7 +53,8 @@ export function createApp(deps: AppDeps): Express {
   const now = deps.now ?? (() => new Date());
   const registry = deps.registry ?? buildExecutionRegistry(deps.config);
   const specSources = deps.specSources ?? buildSpecSourceRegistry(deps.config);
-  const credentialStore = deps.credentialStore ?? createInMemoryCredentialStore();
+  const authConfig: AuthConfig = deps.authConfig ?? { profiles: [], rules: [], configErrors: {} };
+  const credentialStore = deps.credentialStore ?? createProfileCredentialStore(authConfig.profiles);
   const outbound: OutboundOptions = {
     timeoutMs: OUTBOUND_HTTP_POLICY.timeoutMs,
     maxResponseBytes: OUTBOUND_HTTP_POLICY.maxResponseBytes,
@@ -54,10 +63,17 @@ export function createApp(deps: AppDeps): Express {
   const syntheticPairwise = deps.syntheticPairwise ?? loadSyntheticPairwiseFixture();
   const collections = createCollectionStore();
   const importer = createOpenApiImporter({ specSources, outbound, now });
+  const policy = createAuthorizationPolicy(authConfig.rules);
+  const authManager = createAuthManager({ config: authConfig, registry, collections, outbound, env: deps.env ?? process.env });
+  // A test-seam resolver replaces the profile manager; it is still subject to the policy.
+  const auth =
+    deps.credentialResolver === undefined ? authManager : adaptCredentialResolver(credentialStore, deps.credentialResolver, registry);
   const executor = createRequestExecutor({
     collections,
     registry,
     credentialStore,
+    policy,
+    auth,
     ...(deps.credentialResolver === undefined ? {} : { credentialResolver: deps.credentialResolver }),
     outbound,
   });
@@ -84,6 +100,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', createCollectionsRouter({ collections }));
   app.use('/api', createEnvironmentsRouter({ registry }));
   app.use('/api', createCredentialsRouter({ credentialStore }));
+  app.use('/api', createAuthRouter({ authManager, policy, collections, registry }));
   app.use('/api', createExecutionRouter({ executor }));
   app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise }));
   for (const router of deps.extraRouters ?? []) app.use('/api', router);

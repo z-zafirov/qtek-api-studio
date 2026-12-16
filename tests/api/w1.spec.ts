@@ -43,7 +43,8 @@ test('a spec URL on a non-approved origin is denied', async ({ request }) => {
   expect(ErrorEnvelopeSchema.parse(await res.json()).error.code).toBe('DESTINATION_DENIED');
 });
 
-test('GET /api/security/credentials lists no credentials', async ({ request }) => {
+test('GET /api/security/credentials lists only the configured profile ids and labels', async ({ request }) => {
   const body = CredentialListResponseSchema.parse(await (await request.get('/api/security/credentials')).json());
-  expect(body.credentials).toEqual([]);
+  expect(body.credentials.map((c) => c.id)).toEqual(['fallback-token', 'fallback-basic']);
+  for (const c of body.credentials) expect(Object.keys(c).sort()).toEqual(['id', 'label']);
 });

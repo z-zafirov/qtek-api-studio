@@ -2,11 +2,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { GenerateTestsResponseSchema, ImportResponseSchema, TestRunDetailSchema, type TargetConfig } from '@studio/contracts';
 import express from 'express';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createStudioMcpServer } from '../../apps/mcp/src/server.js';
 import { createStudioClient } from '../../apps/mcp/src/studio-client.js';
 import { createApp } from '../../apps/server/src/app.js';
+import { loadAuthConfig } from '../../apps/server/src/modules/security/auth-config.js';
 import { createFallbackApp } from '../../apps/server/src/fallback/fallback-app.js';
 import { startTestServer, type TestServer } from '../../apps/server/src/test-utils/start-test-server.js';
 
@@ -140,5 +143,125 @@ describe('MCP server against a real Studio and the FALLBACK API', () => {
   it('sends every request to 127.0.0.1', () => {
     expect(requested.length).toBeGreaterThan(10);
     for (const url of requested) expect(new URL(url).hostname).toBe('127.0.0.1');
+  });
+});
+
+describe('MCP against an authenticated Studio: authorization applies and no credential is used or returned', () => {
+  const password = randomBytes(16).toString('hex');
+  const env = { FALLBACK_AUTH_USERNAME: 'mcp-user', FALLBACK_AUTH_PASSWORD: password };
+  const upstream: { method: string; path: string; authorization: string | undefined }[] = [];
+  const outputs: string[] = [];
+  const writeSpec = JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'Write demo (synthetic)', version: '1' },
+    paths: { '/things': { post: { operationId: 'createThing', responses: { '201': { description: 'created' } } } } },
+  });
+  let api: TestServer;
+  let authStudio: TestServer;
+  let client: Client;
+
+  const send = (path: string, body: unknown) =>
+    realFetch(`${authStudio.baseUrl}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const load = async (content: string) =>
+    ImportResponseSchema.parse(await (await send('/openapi/import', { source: 'file', filename: 'x.json', content })).json()).collection;
+  async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
+    const res = await client.callTool({ name, arguments: args });
+    outputs.push(JSON.stringify(res));
+    expect(res.isError, JSON.stringify(res.content)).not.toBe(true);
+    return res.structuredContent as T;
+  }
+
+  beforeAll(async () => {
+    const recorded = express();
+    recorded.use((req, _res, next) => {
+      upstream.push({ method: req.method, path: req.path, authorization: req.headers.authorization });
+      next();
+    });
+    recorded.use(createFallbackApp({ auth: { username: env.FALLBACK_AUTH_USERNAME, password } }));
+    api = await startTestServer(recorded);
+    const registry: TargetConfig[] = [
+      {
+        id: envId,
+        label: 'Fallback',
+        status: 'enabled',
+        verification: 'synthetic-fallback',
+        origin: api.baseUrl,
+        allowedMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+        allowPrivateNetwork: true,
+      },
+    ];
+    const fileConfig = loadAuthConfig(fileURLToPath(new URL('../../fixtures/fallback/auth-config.fallback.json', import.meta.url)), registry, env);
+    // The anonymous write is permitted by rule, so only the missing confirmation can stop it.
+    const authConfig = {
+      ...fileConfig,
+      rules: [
+        ...fileConfig.rules,
+        {
+          id: 'mcp-anonymous-write',
+          environmentId: envId,
+          api: { title: 'Write demo (synthetic)', version: '1' },
+          operations: [{ method: 'POST' as const, path: '/things' }],
+          credentialRefs: ['anonymous'],
+          note: 'test setup',
+        },
+      ],
+    };
+    authStudio = await startTestServer(createApp({ config: { host: '127.0.0.1', port: 0, chargeDemoEnabled: false }, registry, specSources: [], authConfig, env }));
+    const server = createStudioMcpServer({ client: createStudioClient({ baseUrl: authStudio.baseUrl }) });
+    client = new Client({ name: 'e2e-auth', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+  });
+  afterAll(async () => {
+    await client.close();
+    await Promise.all([api.close(), authStudio.close()]);
+  });
+
+  it('refuses a state-changing case without confirmation and never calls the target', async () => {
+    const collection = await load(writeSpec);
+    const operationId = collection.operations[0]?.id ?? '';
+    const listed = await call<Listed>('generate_test_cases', { collectionId: collection.id, operationId, categories: ['positive'], environmentId: envId });
+    expect(listed.cases[0]?.requiresReview).toBe(false);
+    upstream.length = 0;
+    const ran = await call<{ results: { verdict: string; errorCode?: string }[] }>('run_test_cases', {
+      collectionId: collection.id,
+      environmentId: envId,
+      selections: [{ operationId, categories: ['positive'], caseIds: [listed.cases[0]?.caseId] }],
+    });
+    expect(ran.results).toMatchObject([{ errorCode: 'CONFIRMATION_REQUIRED' }]);
+    expect(upstream).toEqual([]);
+  });
+
+  it('sends no credential and returns no token or password after the operator authenticated', async () => {
+    const collection = await load(readFileSync(new URL('../../fixtures/fallback/auth-crud.openapi.json', import.meta.url), 'utf8'));
+    const signedIn = await send('/auth/authenticate', { profileId: 'fallback-token', collectionId: collection.id });
+    expect(signedIn.status).toBe(200);
+    upstream.length = 0;
+
+    await call('list_operations', { collectionId: collection.id });
+    await call('list_environments', {});
+    const categories = ['positive'];
+    let ran = 0;
+    for (const operation of collection.operations) {
+      const listed = await call<Listed>('generate_test_cases', { collectionId: collection.id, operationId: operation.id, categories, environmentId: envId });
+      const caseIds = listed.cases.filter((c) => !c.requiresReview).map((c) => c.caseId);
+      if (operation.requiresAuth) expect(caseIds).toEqual([]);
+      if (caseIds.length === 0) continue;
+      const selections = { collectionId: collection.id, environmentId: envId, selections: [{ operationId: operation.id, categories, caseIds }] };
+      const run = await call<{ runId: string }>('run_test_cases', selections);
+      await call('get_run', { runId: run.runId });
+      await call('export_playwright', selections);
+      ran += 1;
+    }
+    await call('list_runs', {});
+
+    expect(ran).toBeGreaterThan(0);
+    expect(upstream.length).toBeGreaterThan(0);
+    for (const hit of upstream) expect(hit).toMatchObject({ method: 'GET', authorization: undefined });
+    const text = outputs.join('\n');
+    // The fallback issues 64-hex tokens. (The exported source names `access_token` in its redaction key list.)
+    expect(text).not.toMatch(/[0-9a-f]{64}/);
+    expect(text).not.toMatch(/Bearer\s+[0-9a-f]{16,}/i);
+    expect(text).not.toContain(password);
   });
 });

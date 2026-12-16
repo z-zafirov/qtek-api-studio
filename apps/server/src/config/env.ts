@@ -4,6 +4,7 @@ export interface ServerConfig {
   host: string;
   port: number;
   chargeDemoEnabled: boolean;
+  authConfigPath?: string;
 }
 
 export class ConfigError extends Error {
@@ -34,6 +35,8 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     else if (rawCharge !== 'false') issues.push('CHARGE_DEMO_ENABLED must be true or false');
   }
 
+  const authConfigPath = env['STUDIO_AUTH_CONFIG'] === undefined || env['STUDIO_AUTH_CONFIG'] === '' ? undefined : env['STUDIO_AUTH_CONFIG'];
+
   if (issues.length > 0) throw new ConfigError(issues);
-  return { host, port, chargeDemoEnabled };
+  return { host, port, chargeDemoEnabled, ...(authConfigPath === undefined ? {} : { authConfigPath }) };
 }

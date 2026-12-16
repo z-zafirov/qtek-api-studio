@@ -17,6 +17,8 @@ export const getStation: ApiOperation = {
   deprecated: false,
   security: [],
   requiresAuth: false,
+  securitySource: 'none',
+  authOptional: false,
   parameters: [param('stationId', 'path', { required: true, description: 'Station identifier', example: 'fallback-station-001' })],
   responses: {},
 };
@@ -29,6 +31,8 @@ export const listSessions: ApiOperation = {
   deprecated: false,
   security: [{ schemes: [{ name: 'HTTPBearer', scopes: [] }] }],
   requiresAuth: true,
+  securitySource: 'operation',
+  authOptional: false,
   parameters: [],
   responses: {},
 };
@@ -41,6 +45,7 @@ export const fixtureCollection: ApiCollection = {
   provenance: { kind: 'file', dataClass: 'synthetic', importedAt: '2026-12-16T00:00:00.000Z' },
   declaredServers: [],
   tags: [],
+  globalSecurity: [],
   securitySchemes: [],
   operations: [getStation, listSessions],
 };

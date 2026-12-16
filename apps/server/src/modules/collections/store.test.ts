@@ -10,6 +10,7 @@ const col = (id: string, ops = 1): ApiCollection => ({
   provenance: { kind: 'file', dataClass: 'local-file', importedAt: '2026-12-16T00:00:00.000Z' },
   declaredServers: [],
   tags: [],
+  globalSecurity: [],
   securitySchemes: [],
   operations: Array.from({ length: ops }, (_, i) => ({
     id: `op${i}`,
@@ -19,6 +20,8 @@ const col = (id: string, ops = 1): ApiCollection => ({
     deprecated: false,
     security: [],
     requiresAuth: false,
+    securitySource: 'none',
+    authOptional: false,
     parameters: [],
     responses: {},
   })),

@@ -12,6 +12,8 @@ const operation: ApiOperation = {
   deprecated: false,
   security: [],
   requiresAuth: false,
+  securitySource: 'none',
+  authOptional: false,
   parameters: [],
   responses: {},
 };
