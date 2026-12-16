@@ -12,6 +12,8 @@ import {
   type EnvironmentSummary,
   type ExecuteRequest,
   type ExecutionResult,
+  type ExportPlaywrightRequest,
+  type ExportPlaywrightResponse,
   type ImportResponse,
   type RunTestsRequest,
   type TestRunDetail,
@@ -53,6 +55,12 @@ export type RunState =
   | { kind: 'result'; run: TestRunDetail }
   | { kind: 'error'; error: ClientError };
 
+export type ExportState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'result'; response: ExportPlaywrightResponse }
+  | { kind: 'error'; error: ClientError };
+
 export const ALL_TEST_CATEGORIES: readonly TestCategory[] = ['positive', 'negative', 'boundary', 'pairwise'];
 
 export interface StudioState {
@@ -83,6 +91,10 @@ export interface StudioState {
   run: RunState;
   /** Token of the run in flight; 0 when none. */
   runToken: number;
+  /** The Playwright export of the current selection; stale, so reset, as soon as the selection changes. */
+  exportState: ExportState;
+  /** Token of the export in flight; 0 when none. */
+  exportToken: number;
 }
 
 export const initialStudioState: StudioState = {
@@ -104,6 +116,8 @@ export const initialStudioState: StudioState = {
   includeIntentionalFailure: false,
   run: { kind: 'idle' },
   runToken: 0,
+  exportState: { kind: 'idle' },
+  exportToken: 0,
 };
 
 export type StudioAction =
@@ -133,7 +147,10 @@ export type StudioAction =
   | { type: 'intentional-failure-toggled' }
   | { type: 'run-started'; token: number }
   | { type: 'run-succeeded'; token: number; run: TestRunDetail }
-  | { type: 'run-failed'; token: number; error: ClientError };
+  | { type: 'run-failed'; token: number; error: ClientError }
+  | { type: 'export-started'; token: number }
+  | { type: 'export-succeeded'; token: number; response: ExportPlaywrightResponse }
+  | { type: 'export-failed'; token: number; error: ClientError };
 
 const enabledEnvironments = (environments: readonly EnvironmentSummary[]): EnvironmentSummary[] =>
   environments.filter((e) => e.status === 'enabled');
@@ -229,6 +246,9 @@ export function toGenerateRequest(state: StudioState): GenerateTestsRequest | un
   return { collectionId: state.activeCollection.id, operationId: state.selectedOperationId, environmentId, categories: state.designCategories };
 }
 
+/** A case the server will actually send: it needs no review, or the user marked it reviewed. */
+const isReady = (c: { id: string; requiresReview: boolean }, reviewedCaseIds: readonly string[]): boolean => !c.requiresReview || reviewedCaseIds.includes(c.id);
+
 /** Undefined unless a design result exists, at least one case is selected and the run limit holds. */
 export function toRunRequest(state: StudioState): RunTestsRequest | undefined {
   if (state.design.kind !== 'result') return undefined;
@@ -241,6 +261,13 @@ export function toRunRequest(state: StudioState): RunTestsRequest | undefined {
     cases: cases.map((c) => ({ ...c, reviewed: state.reviewedCaseIds.includes(c.id) })),
     includeIntentionalFailure: state.includeIntentionalFailure,
   };
+}
+
+/** The run request, but only when at least one selected case is ready: an export of nothing but skipped cases is not offered. */
+export function toExportRequest(state: StudioState): ExportPlaywrightRequest | undefined {
+  const request = toRunRequest(state);
+  if (request === undefined || !request.cases.some((c) => isReady(c, state.reviewedCaseIds))) return undefined;
+  return request;
 }
 
 /** `2/3 (66.7%)`, or an explicit n/a when there is no executed verdict to divide by. */
@@ -288,10 +315,12 @@ export function selectedOperation(state: StudioState): ApiOperation | undefined 
 }
 
 /** Selection, review and demo flag belong to one design result and go with it. */
-const noCaseSelection = (): Pick<StudioState, 'selectedCaseIds' | 'reviewedCaseIds' | 'includeIntentionalFailure'> => ({
+const noExport = (): Pick<StudioState, 'exportState' | 'exportToken'> => ({ exportState: { kind: 'idle' }, exportToken: 0 });
+const noCaseSelection = (): Pick<StudioState, 'selectedCaseIds' | 'reviewedCaseIds' | 'includeIntentionalFailure' | 'exportState' | 'exportToken'> => ({
   selectedCaseIds: [],
   reviewedCaseIds: [],
   includeIntentionalFailure: false,
+  ...noExport(),
 });
 
 function withoutSelection(state: StudioState): StudioState {
@@ -420,7 +449,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         designCategories: ALL_TEST_CATEGORIES.filter((c) => (c === action.category ? !state.designCategories.includes(c) : state.designCategories.includes(c))),
       };
     case 'design-started':
-      return { ...state, designToken: action.token, design: { kind: 'loading' } };
+      return { ...state, ...noExport(), designToken: action.token, design: { kind: 'loading' } };
     case 'design-succeeded':
       return action.token !== state.designToken ? state : { ...state, ...noCaseSelection(), design: { kind: 'result', response: action.response } };
     case 'design-failed':
@@ -428,20 +457,26 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
     case 'case-toggled': {
       if (state.design.kind !== 'result' || !state.design.response.cases.some((c) => c.id === action.caseId)) return state;
       const selected = state.selectedCaseIds.includes(action.caseId);
-      return { ...state, selectedCaseIds: selected ? state.selectedCaseIds.filter((id) => id !== action.caseId) : [...state.selectedCaseIds, action.caseId] };
+      return { ...state, ...noExport(), selectedCaseIds: selected ? state.selectedCaseIds.filter((id) => id !== action.caseId) : [...state.selectedCaseIds, action.caseId] };
     }
     case 'case-reviewed': {
       const found = state.design.kind === 'result' ? state.design.response.cases.find((c) => c.id === action.caseId) : undefined;
       if (found === undefined || !found.requiresReview || state.reviewedCaseIds.includes(action.caseId)) return state;
-      return { ...state, reviewedCaseIds: [...state.reviewedCaseIds, action.caseId] };
+      return { ...state, ...noExport(), reviewedCaseIds: [...state.reviewedCaseIds, action.caseId] };
     }
     case 'intentional-failure-toggled':
-      return { ...state, includeIntentionalFailure: !state.includeIntentionalFailure };
+      return { ...state, ...noExport(), includeIntentionalFailure: !state.includeIntentionalFailure };
     case 'run-started':
       return { ...state, runToken: action.token, run: { kind: 'loading' } };
     case 'run-succeeded':
       return action.token !== state.runToken ? state : { ...state, run: { kind: 'result', run: action.run } };
     case 'run-failed':
       return action.token !== state.runToken ? state : { ...state, run: { kind: 'error', error: action.error } };
+      case 'export-started':
+      return { ...state, exportToken: action.token, exportState: { kind: 'loading' } };
+    case 'export-succeeded':
+      return action.token !== state.exportToken ? state : { ...state, exportState: { kind: 'result', response: action.response } };
+    case 'export-failed':
+      return action.token !== state.exportToken ? state : { ...state, exportState: { kind: 'error', error: action.error } };
   }
 }

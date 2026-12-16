@@ -1,4 +1,4 @@
-import type { ApiCollection, ApiOperation, GenerateTestsResponse, TestRunDetail, TestRunResult } from '@studio/contracts';
+import type { ApiCollection, ApiOperation, ExportPlaywrightResponse, GenerateTestsResponse, TestRunDetail, TestRunResult } from '@studio/contracts';
 
 export const param = (name: string, location: 'path' | 'query' | 'header', over: Record<string, unknown> = {}) => ({
   name,
@@ -172,4 +172,47 @@ export const timedOutRunDetail: TestRunDetail = {
   ...runDetail,
   status: 'timed-out',
   report: { ...runDetail.report, timedOut: true },
+};
+
+export const exportResponse: ExportPlaywrightResponse = {
+  filename: 'studio-charge-fallback-col-1.spec.ts',
+  source: "// FALLBACK: synthetic data served by the local fixture, not Charge.\n// <script>alert(1)</script>\ntest('x', async () => {});\n",
+  environmentId: 'charge-fallback',
+  dataSource: 'fallback',
+  approvedEnvironments: [{ id: 'charge-fallback', origin: 'http://127.0.0.1:4010', allowedMethods: ['GET'], verification: 'synthetic-fallback' }],
+  cases: [
+    {
+      caseId: 'tc_fedcba9876543210',
+      operationId: 'getStation',
+      title: 'tc_fedcba9876543210 GET /fallback/v1/stations/{stationId} [positive]',
+      method: 'GET',
+      pathTemplate: '/fallback/v1/stations/{stationId}',
+      status: 'exported',
+      intentionalFailure: false,
+      requiresAuth: false,
+      assertions: [{ type: 'status', mode: 'checked' }],
+    },
+    {
+      caseId: 'tc_0123456789abcdef',
+      operationId: 'getStation',
+      title: 'tc_0123456789abcdef GET /fallback/v1/stations/{stationId} [positive]',
+      method: 'GET',
+      pathTemplate: '/fallback/v1/stations/{stationId}',
+      status: 'skipped',
+      reason: 'not-reviewed',
+      intentionalFailure: false,
+      requiresAuth: false,
+      assertions: [],
+    },
+  ],
+  warnings: ['tc_0123456789abcdef: skipped (not-reviewed): Case needs review and was not marked reviewed'],
+  setup: {
+    dependencies: ['@playwright/test@1.66.0', 'ajv@8.20.0'],
+    envVars: [
+      { name: 'STUDIO_ENVIRONMENT_ID', required: false, description: 'Target environment. Default charge-fallback.' },
+      { name: 'STUDIO_BEARER_TOKEN', required: true, description: 'Bearer token for operations that need authentication.' },
+    ],
+    command: 'STUDIO_ENVIRONMENT_ID=charge-fallback npx playwright test studio-charge-fallback-col-1.spec.ts',
+    notes: ['The suite is API-only: no browser is needed.'],
+  },
 };

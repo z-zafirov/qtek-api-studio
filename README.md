@@ -18,13 +18,38 @@ Import `http://127.0.0.1:4010/fallback/docs` (Swagger UI URL) to work fully offl
 The QACraft Charge demo API (`https://charge-api.qacraft.org`) is disabled unless the server starts with
 `CHARGE_DEMO_ENABLED=true`; `CHARGE_DEMO_ENABLED=true npm run smoke:charge` runs a read-only live smoke test.
 
+## Export to Playwright
+
+Generate cases, tick them (mark review-gated ones reviewed), then **Export selected to Playwright**. The server returns one
+self-contained `@playwright/test` TypeScript file as text (`POST /api/export/playwright`, same body as a test run). The panel
+shows it with Copy, Download, the warnings and the setup. To run it in another project:
+
+```
+npm i -D @playwright/test@1.66.0 ajv@8.20.0
+STUDIO_ENVIRONMENT_ID=charge-fallback npx playwright test studio-charge-fallback-<id>.spec.ts
+```
+
+- `STUDIO_ENVIRONMENT_ID` picks the target. It must be one of the approved environments embedded in the file; anything else is refused before a request is sent. The default is the environment you exported for.
+- `STUDIO_BEARER_TOKEN` is read only for operations that need authentication. No credential is ever written into the file.
+- Requests never follow redirects (`maxRedirects: 0`), and a 3xx answer is the response.
+- A case that needs review and was not reviewed, a case with no assertions, an unsupported serialization, a refused request and an OPTIONS operation are marked (`skipped` or `blocked`) with a comment and a warning; nothing is dropped silently. A schema that cannot be asserted fails with the same message a run gives.
+- The CH-07 case fails by design (it expects status 418).
+
+`npm run test:export` generates the FALLBACK suite, type-checks it with `tsc`, runs it with Playwright against an in-process
+fixture on an ephemeral port, and compares its per-case verdicts with a W3 run of the same cases. Output is under
+`.generated/playwright-export/` (gitignored). The read-only Charge suite runs only with `CHARGE_DEMO_ENABLED=true npm run test:export:charge`
+(never as part of `npm test`); otherwise the script prints `Charge suite: NOT EXECUTED`. The exported file has no
+private-address or DNS-pinning protection: it relies on exact approved origins. Under `@playwright/test` it clears every
+inheritable `use` option and turns tracing off; with `STUDIO_BEARER_TOKEN` set, use the list or JSON reporter, because
+HTML reports include request headers.
+
 ## Scripts
 
-`dev`, `build`, `typecheck`, `lint`, `test`, `check:secrets`, `validate` (runs everything).
+`dev`, `build`, `typecheck`, `lint`, `test` (includes `test:export`), `test:export`, `check:secrets`, `validate` (runs everything).
 
 ## Limitations
 
-- Playwright export and AI are not implemented; the AI panel reads "Not implemented in W0".
+- AI is not implemented; the AI panel reads "Not implemented in W0". The Playwright export does not cover OPTIONS operations (blocked and marked), and the exported code does not replicate the studio's DNS pinning or private-address block: it relies on the exact approved origins.
 - Test runs are in-memory (20 runs), sequential, one at a time, max 20 cases and 60 s per run, no retries. The Playwright Golden Path (`tests/api/w3.spec.ts`) starts its own FALLBACK fixture server on :4010, so stop `npm run dev` before `npm test`.
 - Swagger 2.0 and external `$ref`s are refused. Swagger UI pages that build the spec URL in JavaScript are not guessed: provide the direct URL or upload the file.
 - Array/object parameters (e.g. `deepObject`) and server path prefixes are not executed; Basic auth is not applied; production has no credential source, so protected operations return `CREDENTIAL_UNAVAILABLE`.

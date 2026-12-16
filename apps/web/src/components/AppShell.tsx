@@ -11,9 +11,10 @@ export interface AppShellProps {
   workspace?: ReactNode;
   testDesign?: ReactNode;
   runSummary?: ReactNode;
+  exportPanel?: ReactNode;
 }
 
-export function AppShell({ health, importPanel, explorer, workspace, testDesign, runSummary }: AppShellProps) {
+export function AppShell({ health, importPanel, explorer, workspace, testDesign, runSummary, exportPanel }: AppShellProps) {
   const backend =
     health.kind === 'ok'
       ? `Backend: OK v${health.health.version}`
@@ -71,6 +72,7 @@ export function AppShell({ health, importPanel, explorer, workspace, testDesign,
             <h2>Run Summary</h2>
           </section>
         )}
+        {exportPanel}
         {FUTURE_PANELS.map((title) => (
           <section key={title} className="panel">
             <h2>{title}</h2>

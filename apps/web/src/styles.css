@@ -105,3 +105,4 @@ header { display: flex; justify-content: space-between; align-items: center; fle
 .verdict.skipped { color: var(--muted); }
 .badge.demo { background: var(--warn-bg); }
 .panel.run-summary { grid-column: 1 / -1; overflow-x: auto; }
+.panel.export { grid-column: 1 / -1; overflow-x: auto; }

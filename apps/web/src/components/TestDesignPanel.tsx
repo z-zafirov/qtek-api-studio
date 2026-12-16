@@ -13,10 +13,13 @@ export interface TestDesignPanelProps {
   includeIntentionalFailure: boolean;
   canRun: boolean;
   running: boolean;
+  canExport: boolean;
+  exporting: boolean;
   onToggleCase: (id: string) => void;
   onMarkReviewed: (id: string) => void;
   onToggleIntentionalFailure: () => void;
   onRun: () => void;
+  onExport: () => void;
 }
 
 type CaseControls = Pick<TestDesignPanelProps, 'selectedCaseIds' | 'reviewedCaseIds' | 'onToggleCase' | 'onMarkReviewed'>;
@@ -165,6 +168,9 @@ export function TestDesignPanel(props: TestDesignPanelProps) {
             </label>
             <button type="button" disabled={!props.canRun || props.running} onClick={props.onRun}>
               Run selected ({props.selectedCaseIds.length})
+            </button>
+            <button type="button" disabled={!props.canExport || props.exporting} onClick={props.onExport}>
+              Export selected to Playwright
             </button>
           </div>
         </>

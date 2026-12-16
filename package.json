@@ -16,7 +16,9 @@
     "build": "npm run build -w @studio/contracts && npm run build -w @studio/server && npm run build -w @studio/web",
     "typecheck": "npm run build:contracts && npm run typecheck --workspaces && tsc -p tsconfig.json --noEmit",
     "lint": "eslint . --max-warnings=0",
-    "test": "npm run build:contracts && vitest run && playwright test",
+    "test": "npm run build:contracts && vitest run && playwright test && npm run test:export",
+    "test:export": "npm run build:contracts && tsx scripts/export-playwright.ts",
+    "test:export:charge": "npm run build:contracts && tsx scripts/export-playwright.ts --charge",
     "check:secrets": "tsx scripts/check-secrets.ts",
     "validate": "npm run check:secrets && npm run lint && npm run typecheck && npm run test && npm run build",
     "smoke:charge": "tsx scripts/smoke-charge.ts"
@@ -42,6 +44,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
+    "playwright-core": "^1.66.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
