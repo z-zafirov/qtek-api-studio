@@ -108,18 +108,24 @@ export const ApiResponseSchema = z.object({
 });
 export type ApiResponse = z.infer<typeof ApiResponseSchema>;
 
+export const SchemaDialectSchema = z.enum(['openapi-3.0', 'openapi-3.1']);
+export type SchemaDialect = z.infer<typeof SchemaDialectSchema>;
+
 export const AssertionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('status'), expected: z.number().int() }),
   z.object({ type: z.literal('json-exists'), path: z.string() }),
   z.object({ type: z.literal('json-equals'), path: z.string(), expected: z.unknown() }),
-  z.object({ type: z.literal('schema'), schema: z.unknown() }),
+  z.object({ type: z.literal('schema'), schema: z.unknown(), dialect: SchemaDialectSchema.optional() }),
 ]);
 export type Assertion = z.infer<typeof AssertionSchema>;
+
+export const TestCategorySchema = z.enum(['positive', 'negative', 'boundary', 'pairwise']);
+export type TestCategory = z.infer<typeof TestCategorySchema>;
 
 export const TestCaseSchema = z.object({
   id: z.string(),
   operationId: z.string(),
-  category: z.enum(['positive', 'negative', 'boundary', 'pairwise']),
+  category: TestCategorySchema,
   request: ApiRequestSchema,
   assertions: z.array(AssertionSchema),
   requiresReview: z.boolean(),

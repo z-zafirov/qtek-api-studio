@@ -1,4 +1,4 @@
-import type { ApiCollection, ApiOperation, EnvironmentSummary } from '@studio/contracts';
+import type { ApiCollection, ApiOperation, EnvironmentSummary, GenerateTestsResponse } from '@studio/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   bodyJsonError,
@@ -6,7 +6,10 @@ import {
   draftFromOperation,
   groupOperations,
   initialStudioState,
+  assertionSummary,
   missingRequired,
+  requestSummary,
+  toGenerateRequest,
   studioReducer,
   toExecuteRequest,
   type StudioState,
@@ -167,5 +170,87 @@ describe('studioReducer', () => {
     expect(late.activeCollection).toBeUndefined();
     const done = studioReducer(importing, { type: 'import-succeeded', token: 2, response: { collection: collection(), warnings: [] } });
     expect(studioReducer(done, { type: 'collection-opened', token: 1, collection: collection('live') }).activeCollection?.provenance.dataClass).toBe('synthetic');
+  });
+});
+
+describe('test design state', () => {
+  const response: GenerateTestsResponse = {
+    collectionId: 'col_1',
+    operationId: 'getStation',
+    environmentId: 'charge-fallback',
+    dataClass: 'synthetic',
+    cases: [],
+    warnings: [],
+    truncated: false,
+  };
+  const withOperation = (): StudioState => {
+    const imported = studioReducer({ ...initialStudioState, environments: envs, loadToken: 1 }, { type: 'import-succeeded', token: 1, response: { collection: collection(), warnings: [] } });
+    return studioReducer(imported, { type: 'operation-selected', operationId: 'getStation' });
+  };
+
+  const withoutDraft = (s: StudioState): StudioState => Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'draft')) as unknown as StudioState;
+
+  it('starts with every category selected and toggles one', () => {
+    expect(initialStudioState.designCategories).toEqual(['positive', 'negative', 'boundary', 'pairwise']);
+    const s = studioReducer(initialStudioState, { type: 'design-category-toggled', category: 'negative' });
+    expect(s.designCategories).toEqual(['positive', 'boundary', 'pairwise']);
+    expect(studioReducer(s, { type: 'design-category-toggled', category: 'negative' }).designCategories).toEqual(['positive', 'negative', 'boundary', 'pairwise']);
+  });
+  it('moves through loading, result and failure', () => {
+    const s = studioReducer(initialStudioState, { type: 'design-started', token: 1 });
+    expect(s.design).toEqual({ kind: 'loading' });
+    expect(studioReducer(s, { type: 'design-succeeded', token: 1, response }).design).toEqual({ kind: 'result', response });
+    expect(studioReducer(s, { type: 'design-failed', token: 1, error: { code: 'X', message: 'm' } }).design).toMatchObject({ kind: 'error' });
+  });
+  it('drops a stale result after the operation changes or the token differs', () => {
+    const sending = studioReducer(withOperation(), { type: 'design-started', token: 7 });
+    expect(studioReducer(sending, { type: 'design-succeeded', token: 6, response }).design).toEqual({ kind: 'loading' });
+    const moved = studioReducer(sending, { type: 'operation-selected', operationId: 'getStation' });
+    expect(moved.design).toEqual({ kind: 'idle' });
+    expect(moved.designToken).toBe(0);
+    expect(studioReducer(moved, { type: 'design-succeeded', token: 7, response }).design).toEqual({ kind: 'idle' });
+  });
+  it('resets the design when a collection is imported or opened', () => {
+    const done = studioReducer(withOperation(), { type: 'design-started', token: 1 });
+    const opened = studioReducer({ ...done, loadToken: 2 }, { type: 'collection-opened', token: 2, collection: done.activeCollection as ApiCollection });
+    expect(opened.design).toEqual({ kind: 'idle' });
+    expect(opened.designToken).toBe(0);
+    const imported = studioReducer({ ...done, loadToken: 3 }, { type: 'import-succeeded', token: 3, response: { collection: done.activeCollection as ApiCollection, warnings: [] } });
+    expect(imported.design).toEqual({ kind: 'idle' });
+    expect(imported.designToken).toBe(0);
+  });
+  it('drops a stale failure by token', () => {
+    const sending = studioReducer(withOperation(), { type: 'design-started', token: 7 });
+    expect(studioReducer(sending, { type: 'design-failed', token: 6, error: { code: 'X', message: 'm' } }).design).toEqual({ kind: 'loading' });
+    expect(studioReducer(sending, { type: 'design-failed', token: 7, error: { code: 'X', message: 'm' } }).design).toMatchObject({ kind: 'error' });
+  });
+  it('resets the design, and invalidates the in-flight token, when the environment or categories change', () => {
+    const sending = studioReducer(withOperation(), { type: 'design-started', token: 7 });
+    const switched = studioReducer(sending, { type: 'draft-changed', patch: { environmentId: 'charge-demo' } });
+    expect(switched.design).toEqual({ kind: 'idle' });
+    expect(studioReducer(switched, { type: 'design-succeeded', token: 7, response }).design).toEqual({ kind: 'idle' });
+    const same = studioReducer(sending, { type: 'draft-changed', patch: { environmentId: 'charge-fallback' } });
+    expect(same.design).toEqual({ kind: 'loading' });
+    const toggled = studioReducer(sending, { type: 'design-category-toggled', category: 'negative' });
+    expect(toggled.design).toEqual({ kind: 'idle' });
+    expect(studioReducer(toggled, { type: 'design-succeeded', token: 7, response }).design).toEqual({ kind: 'idle' });
+  });
+  it('builds a request only when everything needed is selected', () => {
+    const ready = withOperation();
+    expect(toGenerateRequest(ready)).toEqual({ collectionId: ready.activeCollection?.id, operationId: 'getStation', environmentId: 'charge-fallback', categories: ['positive', 'negative', 'boundary', 'pairwise'] });
+    expect(toGenerateRequest(initialStudioState)).toBeUndefined();
+    expect(toGenerateRequest({ ...ready, designCategories: [] })).toBeUndefined();
+    expect(toGenerateRequest(withoutDraft(ready))).toBeUndefined();
+    expect(toGenerateRequest({ ...ready, draft: { ...(ready.draft as NonNullable<StudioState['draft']>), environmentId: '' } })).toBeUndefined();
+  });
+  it('summarises requests and assertions', () => {
+    const request = { operationId: 'o', environmentId: 'e', pathParams: { id: 'a b' }, queryParams: { page_size: '101', q: '' }, headers: {} };
+    expect(requestSummary(getStation, request)).toBe('GET /stations/a b?page_size=101&q=');
+    expect(requestSummary(getStation, { ...request, pathParams: { id: '' }, queryParams: {} })).toBe('GET /stations/{id}');
+    expect(assertionSummary({ type: 'status', expected: 422 })).toBe('status 422');
+    expect(assertionSummary({ type: 'schema', schema: {}, dialect: 'openapi-3.0' })).toBe('schema (openapi-3.0)');
+    expect(assertionSummary({ type: 'schema', schema: {} })).toBe('schema (no dialect)');
+    expect(assertionSummary({ type: 'json-exists', path: '/a' })).toBe('exists /a');
+    expect(assertionSummary({ type: 'json-equals', path: '/a', expected: 1 })).toBe('/a = 1');
   });
 });

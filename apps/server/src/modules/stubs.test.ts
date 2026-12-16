@@ -4,10 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../http/errors.js';
 import { assist } from './ai/index.js';
-import { runAssertions } from './assertions/index.js';
 import { exportPlaywright } from './playwright-export/index.js';
 import { buildReport } from './reporting/index.js';
-import { designTests } from './test-design/index.js';
 import { startTestRun } from './test-runs/index.js';
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,10 +21,8 @@ function sourceFiles(dir: string): string[] {
 describe('module stubs', () => {
   it.each([
     ['ai', assist],
-    ['assertions', runAssertions],
     ['playwright-export', exportPlaywright],
     ['reporting', buildReport],
-    ['test-design', designTests],
     ['test-runs', startTestRun],
   ] as const)('%s throws NotImplementedError', (_name, fn) => {
     expect(() => fn()).toThrow(NotImplementedError);

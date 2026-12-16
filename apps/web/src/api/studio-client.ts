@@ -5,6 +5,7 @@ import {
   EnvironmentListResponseSchema,
   ErrorEnvelopeSchema,
   ExecutionResultSchema,
+  GenerateTestsResponseSchema,
   ImportResponseSchema,
   type ApiCollection,
   type CollectionSummary,
@@ -12,6 +13,8 @@ import {
   type EnvironmentSummary,
   type ExecuteRequest,
   type ExecutionResult,
+  type GenerateTestsRequest,
+  type GenerateTestsResponse,
   type ImportRequest,
   type ImportResponse,
 } from '@studio/contracts';
@@ -83,4 +86,8 @@ export async function listCredentials(fetchImpl: FetchImpl = fetch): Promise<Api
 
 export function executeRequest(req: ExecuteRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<ExecutionResult>> {
   return call(fetchImpl, '/requests/execute', ExecutionResultSchema, jsonPost(req));
+}
+
+export function generateTests(req: GenerateTestsRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<GenerateTestsResponse>> {
+  return call(fetchImpl, '/tests/generate', GenerateTestsResponseSchema, jsonPost(req));
 }

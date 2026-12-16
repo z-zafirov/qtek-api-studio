@@ -6,6 +6,7 @@ import { securityHeaders } from './http/security-headers.js';
 import { createCollectionStore } from './modules/collections/index.js';
 import { OUTBOUND_HTTP_POLICY, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
 import { createOpenApiImporter } from './modules/openapi-import/index.js';
+import { loadSyntheticPairwiseFixture, type SyntheticPairwiseFixture } from './modules/test-design/synthetic-fixture.js';
 import { createInMemoryCredentialStore, type CredentialStore } from './modules/security/credentials.js';
 import type { OutboundOptions } from './modules/security/outbound-http.js';
 import { buildExecutionRegistry, buildSpecSourceRegistry } from './modules/security/targets.js';
@@ -15,6 +16,7 @@ import { createEnvironmentsRouter } from './routes/environments.js';
 import { createExecutionRouter } from './routes/execution.js';
 import { createHealthRouter } from './routes/health.js';
 import { createOpenApiImportRouter } from './routes/openapi-import.js';
+import { createTestDesignRouter } from './routes/test-design.js';
 
 export interface AppDeps {
   config: ServerConfig;
@@ -28,6 +30,8 @@ export interface AppDeps {
   credentialResolver?: CredentialResolver;
   /** Test seam for lookup, timeout and size limit. */
   outbound?: Partial<OutboundOptions>;
+  /** Test seam: defaults to the labelled fixture under fixtures/fallback. */
+  syntheticPairwise?: SyntheticPairwiseFixture;
   /** Test-only: never passed by the entry point. */
   extraRouters?: Router[];
 }
@@ -42,6 +46,7 @@ export function createApp(deps: AppDeps): Express {
     maxResponseBytes: OUTBOUND_HTTP_POLICY.maxResponseBytes,
     ...deps.outbound,
   };
+  const syntheticPairwise = deps.syntheticPairwise ?? loadSyntheticPairwiseFixture();
   const collections = createCollectionStore();
   const importer = createOpenApiImporter({ specSources, outbound, now });
   const executor = createRequestExecutor({
@@ -63,6 +68,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', createEnvironmentsRouter({ registry }));
   app.use('/api', createCredentialsRouter({ credentialStore }));
   app.use('/api', createExecutionRouter({ executor }));
+  app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise }));
   for (const router of deps.extraRouters ?? []) app.use('/api', router);
   app.use('/api', notFound);
   app.use(errorMiddleware);

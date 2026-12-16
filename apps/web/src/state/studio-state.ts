@@ -1,5 +1,10 @@
 import type {
   ApiCollection,
+  ApiRequest,
+  Assertion,
+  GenerateTestsRequest,
+  GenerateTestsResponse,
+  TestCategory,
   ApiOperation,
   CollectionSummary,
   CredentialRefSummary,
@@ -33,6 +38,14 @@ export type ExecutionState =
   | { kind: 'result'; result: ExecutionResult }
   | { kind: 'error'; error: ClientError };
 
+export type DesignState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'result'; response: GenerateTestsResponse }
+  | { kind: 'error'; error: ClientError };
+
+export const ALL_TEST_CATEGORIES: readonly TestCategory[] = ['positive', 'negative', 'boundary', 'pairwise'];
+
 export interface StudioState {
   environments: EnvironmentSummary[];
   credentials: CredentialRefSummary[];
@@ -49,6 +62,10 @@ export interface StudioState {
   loadToken: number;
   /** Token of the execution in flight; 0 when none (selection changes invalidate it). */
   executeToken: number;
+  designCategories: TestCategory[];
+  design: DesignState;
+  /** Token of the test generation in flight; 0 when none (selection changes invalidate it). */
+  designToken: number;
 }
 
 export const initialStudioState: StudioState = {
@@ -62,6 +79,9 @@ export const initialStudioState: StudioState = {
   filter: '',
   loadToken: 0,
   executeToken: 0,
+  designCategories: [...ALL_TEST_CATEGORIES],
+  design: { kind: 'idle' },
+  designToken: 0,
 };
 
 export type StudioAction =
@@ -81,7 +101,11 @@ export type StudioAction =
   | { type: 'filter-changed'; filter: string }
   | { type: 'execute-started'; token: number }
   | { type: 'execute-succeeded'; token: number; result: ExecutionResult }
-  | { type: 'execute-failed'; token: number; error: ClientError };
+  | { type: 'execute-failed'; token: number; error: ClientError }
+  | { type: 'design-category-toggled'; category: TestCategory }
+  | { type: 'design-started'; token: number }
+  | { type: 'design-succeeded'; token: number; response: GenerateTestsResponse }
+  | { type: 'design-failed'; token: number; error: ClientError };
 
 const enabledEnvironments = (environments: readonly EnvironmentSummary[]): EnvironmentSummary[] =>
   environments.filter((e) => e.status === 'enabled');
@@ -168,6 +192,38 @@ export function toExecuteRequest(draft: RequestDraft, collectionId: string, oper
   };
 }
 
+/** Undefined until a collection, an operation, an environment and at least one category are chosen. */
+export function toGenerateRequest(state: StudioState): GenerateTestsRequest | undefined {
+  const environmentId = state.draft?.environmentId ?? '';
+  if (state.activeCollection === undefined || state.selectedOperationId === undefined || environmentId === '' || state.designCategories.length === 0) {
+    return undefined;
+  }
+  return { collectionId: state.activeCollection.id, operationId: state.selectedOperationId, environmentId, categories: state.designCategories };
+}
+
+/** One line for the preview table, e.g. `GET /api/stations?page_size=101`. */
+export function requestSummary(operation: ApiOperation, req: ApiRequest): string {
+  const path = operation.path.replace(/\{([^}]+)\}/g, (token, name: string) => {
+    const value = req.pathParams[name] ?? '';
+    return value === '' ? token : value;
+  });
+  const query = Object.entries(req.queryParams).map(([k, v]) => `${k}=${v}`);
+  return `${operation.method} ${path}${query.length === 0 ? '' : `?${query.join('&')}`}`;
+}
+
+export function assertionSummary(a: Assertion): string {
+  switch (a.type) {
+    case 'status':
+      return `status ${a.expected}`;
+    case 'schema':
+      return `schema (${a.dialect ?? 'no dialect'})`;
+    case 'json-exists':
+      return `exists ${a.path}`;
+    case 'json-equals':
+      return `${a.path} = ${JSON.stringify(a.expected) ?? 'undefined'}`;
+  }
+}
+
 export function groupOperations(collection: ApiCollection, filter: string): { tag: string; operations: ApiOperation[] }[] {
   const needle = filter.trim().toLowerCase();
   const matches = (op: ApiOperation): boolean =>
@@ -221,6 +277,8 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       return {
         ...withoutSelection(state),
         executeToken: 0,
+        design: { kind: 'idle' },
+        designToken: 0,
         activeCollection: collection,
         collections: [
           ...state.collections.filter((c) => c.id !== collection.id),
@@ -250,7 +308,15 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       return { ...state, importStatus: { kind: 'error', error: action.error } };
     case 'collection-opened': {
       if (action.token !== state.loadToken) return state;
-      return { ...withoutSelection(state), executeToken: 0, activeCollection: action.collection, execution: { kind: 'idle' }, filter: '' };
+      return {
+        ...withoutSelection(state),
+        executeToken: 0,
+        design: { kind: 'idle' },
+        designToken: 0,
+        activeCollection: action.collection,
+        execution: { kind: 'idle' },
+        filter: '',
+      };
     }
     case 'operation-selected': {
       const op = state.activeCollection?.operations.find((o) => o.id === action.operationId);
@@ -261,10 +327,17 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         draft: draftFromOperation(op, defaultEnvironmentId(state.activeCollection, state.environments)),
         execution: { kind: 'idle' },
         executeToken: 0,
+        design: { kind: 'idle' },
+        designToken: 0,
       };
     }
-    case 'draft-changed':
-      return state.draft === undefined ? state : { ...state, draft: { ...state.draft, ...action.patch } };
+    case 'draft-changed': {
+      if (state.draft === undefined) return state;
+      const next = { ...state, draft: { ...state.draft, ...action.patch } };
+      // A design result names the environment it was generated for, and an in-flight one must not land after a switch.
+      const environmentChanged = action.patch.environmentId !== undefined && action.patch.environmentId !== state.draft.environmentId;
+      return environmentChanged ? { ...next, design: { kind: 'idle' }, designToken: 0 } : next;
+    }
     case 'param-changed':
       return state.draft === undefined
         ? state
@@ -277,5 +350,18 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       return action.token !== state.executeToken ? state : { ...state, execution: { kind: 'result', result: action.result } };
     case 'execute-failed':
       return action.token !== state.executeToken ? state : { ...state, execution: { kind: 'error', error: action.error } };
+    case 'design-category-toggled':
+      return {
+        ...state,
+        design: { kind: 'idle' },
+        designToken: 0,
+        designCategories: ALL_TEST_CATEGORIES.filter((c) => (c === action.category ? !state.designCategories.includes(c) : state.designCategories.includes(c))),
+      };
+    case 'design-started':
+      return { ...state, designToken: action.token, design: { kind: 'loading' } };
+    case 'design-succeeded':
+      return action.token !== state.designToken ? state : { ...state, design: { kind: 'result', response: action.response } };
+    case 'design-failed':
+      return action.token !== state.designToken ? state : { ...state, design: { kind: 'error', error: action.error } };
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { executeRequest, importSpec, listCollections } from './studio-client.js';
+import { executeRequest, generateTests, importSpec, listCollections } from './studio-client.js';
 
 const json = (b: unknown, status = 200): Response => new Response(JSON.stringify(b), { status });
 const collection = {
@@ -43,5 +43,21 @@ describe('studio client', () => {
     const init = f.mock.calls[0]?.[1] as RequestInit;
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual(req);
+  });
+
+  it('posts the generate request and parses the response', async () => {
+    const req = { collectionId: 'c', operationId: 'o', environmentId: 'e', categories: ['positive' as const] };
+    const body = { collectionId: 'c', operationId: 'o', environmentId: 'e', dataClass: 'synthetic', cases: [], warnings: [], truncated: false };
+    const f = vi.fn().mockResolvedValue(json(body));
+    expect(await generateTests(req, f)).toEqual({ ok: true, data: body });
+    expect(f.mock.calls[0]?.[0]).toBe('/api/tests/generate');
+    const init = f.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual(req);
+  });
+  it('maps a generate error envelope', async () => {
+    const env = { error: { code: 'UNKNOWN_ENVIRONMENT', message: 'Unknown environment' } };
+    const r = await generateTests({ collectionId: 'c', operationId: 'o', environmentId: 'e', categories: ['positive'] }, () => Promise.resolve(json(env, 400)));
+    expect(r).toEqual({ ok: false, error: { code: 'UNKNOWN_ENVIRONMENT', message: 'Unknown environment' } });
   });
 });
