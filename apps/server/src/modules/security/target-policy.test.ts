@@ -1,6 +1,7 @@
 import type { TargetConfig } from '@studio/contracts';
 import { describe, expect, it } from 'vitest';
 import { evaluateDestination } from './target-policy.js';
+import { CHARGE_DEMO_ORIGIN, buildExecutionRegistry } from './targets.js';
 
 describe('evaluateDestination', () => {
   it('allows the fallback origin', () => {
@@ -27,8 +28,14 @@ describe('evaluateDestination', () => {
   it.each(['not a url', 'http://127.0.0.1:4010.evil.test/'])('denies invalid URL %s', (url) => {
     expect(evaluateDestination(url, 'GET')).toEqual({ allowed: false, reason: 'INVALID_URL' });
   });
-  it('denies methods outside allowedMethods', () => {
-    expect(evaluateDestination('http://127.0.0.1:4010/', 'POST')).toEqual({ allowed: false, reason: 'METHOD_NOT_ALLOWED' });
+  it('denies unsafe methods on the live charge-demo target', () => {
+    const registry = buildExecutionRegistry({ chargeDemoEnabled: true });
+    expect(evaluateDestination(`${CHARGE_DEMO_ORIGIN}/x`, 'POST', registry)).toEqual({ allowed: false, reason: 'METHOD_NOT_ALLOWED' });
+    expect(evaluateDestination(`${CHARGE_DEMO_ORIGIN}/x`, 'GET', registry)).toMatchObject({ allowed: true });
+  });
+  it('denies TRACE on the fallback', () => {
+    const registry = buildExecutionRegistry({ chargeDemoEnabled: false });
+    expect(evaluateDestination('http://127.0.0.1:4010/', 'TRACE', registry)).toEqual({ allowed: false, reason: 'METHOD_NOT_ALLOWED' });
   });
   it('denies a disabled target', () => {
     const registry: TargetConfig[] = [

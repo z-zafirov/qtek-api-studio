@@ -58,5 +58,6 @@ scripts/ docs/
 
 ## Charge status
 
-Unverified. The `qacraft-charge` target is disabled with no origin. `https://charge-web.qacraft.org/` is a demo web UI,
-not a verified API origin. A verified contract from E2 is required before enabling it.
+Unverified by the E2 contract. The `qacraft-charge` target stays disabled with no origin. `charge-demo`
+(`https://charge-api.qacraft.org`, GET/HEAD/OPTIONS only) exists only behind `CHARGE_DEMO_ENABLED=true`; it was verified by
+W1 live discovery, not by the E2 contract. `https://charge-web.qacraft.org/` is a demo web UI, not an API origin.

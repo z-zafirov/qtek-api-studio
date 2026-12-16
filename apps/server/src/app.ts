@@ -3,30 +3,66 @@ import express, { type Express, type Router } from 'express';
 import type { ServerConfig } from './config/env.js';
 import { errorMiddleware, notFound } from './http/errors.js';
 import { securityHeaders } from './http/security-headers.js';
-import { TARGET_REGISTRY } from './modules/security/targets.js';
+import { createCollectionStore } from './modules/collections/index.js';
+import { OUTBOUND_HTTP_POLICY, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
+import { createOpenApiImporter } from './modules/openapi-import/index.js';
+import { createInMemoryCredentialStore, type CredentialStore } from './modules/security/credentials.js';
+import type { OutboundOptions } from './modules/security/outbound-http.js';
+import { buildExecutionRegistry, buildSpecSourceRegistry } from './modules/security/targets.js';
+import { createCollectionsRouter } from './routes/collections.js';
+import { createCredentialsRouter } from './routes/credentials.js';
+import { createEnvironmentsRouter } from './routes/environments.js';
+import { createExecutionRouter } from './routes/execution.js';
 import { createHealthRouter } from './routes/health.js';
+import { createOpenApiImportRouter } from './routes/openapi-import.js';
 
 export interface AppDeps {
   config: ServerConfig;
   now?: () => Date;
+  /** Execution environments. Defaults to the registry built from config. */
   registry?: readonly TargetConfig[];
+  /** Origins allowed for specification retrieval. Defaults to the registry built from config. */
+  specSources?: readonly TargetConfig[];
+  credentialStore?: CredentialStore;
+  /** Server-only secret source; never passed by the entry point. */
+  credentialResolver?: CredentialResolver;
+  /** Test seam for lookup, timeout and size limit. */
+  outbound?: Partial<OutboundOptions>;
   /** Test-only: never passed by the entry point. */
   extraRouters?: Router[];
 }
 
 export function createApp(deps: AppDeps): Express {
+  const now = deps.now ?? (() => new Date());
+  const registry = deps.registry ?? buildExecutionRegistry(deps.config);
+  const specSources = deps.specSources ?? buildSpecSourceRegistry(deps.config);
+  const credentialStore = deps.credentialStore ?? createInMemoryCredentialStore();
+  const outbound: OutboundOptions = {
+    timeoutMs: OUTBOUND_HTTP_POLICY.timeoutMs,
+    maxResponseBytes: OUTBOUND_HTTP_POLICY.maxResponseBytes,
+    ...deps.outbound,
+  };
+  const collections = createCollectionStore();
+  const importer = createOpenApiImporter({ specSources, outbound, now });
+  const executor = createRequestExecutor({
+    collections,
+    registry,
+    credentialStore,
+    ...(deps.credentialResolver === undefined ? {} : { credentialResolver: deps.credentialResolver }),
+    outbound,
+  });
+
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders);
+  // Mounted before the global 100 kb parser: the import route carries its own 3 MB parser.
+  app.use('/api', createOpenApiImportRouter({ importer, collections }));
   app.use(express.json({ limit: '100kb' }));
-  app.use(
-    '/api',
-    createHealthRouter({
-      config: deps.config,
-      now: deps.now ?? (() => new Date()),
-      registry: deps.registry ?? TARGET_REGISTRY,
-    }),
-  );
+  app.use('/api', createHealthRouter({ config: deps.config, now, registry }));
+  app.use('/api', createCollectionsRouter({ collections }));
+  app.use('/api', createEnvironmentsRouter({ registry }));
+  app.use('/api', createCredentialsRouter({ credentialStore }));
+  app.use('/api', createExecutionRouter({ executor }));
   for (const router of deps.extraRouters ?? []) app.use('/api', router);
   app.use('/api', notFound);
   app.use(errorMiddleware);

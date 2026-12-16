@@ -1,0 +1,44 @@
+const REDACTED_KEYS = new Set([
+  'password',
+  'secret',
+  'token',
+  'access_token',
+  'refresh_token',
+  'id_token',
+  'api_key',
+  'apikey',
+  'authorization',
+  'cookie',
+  'set-cookie',
+  'client_secret',
+  'private_key',
+]);
+export const REDACTED = '[REDACTED]';
+
+/** Replaces every occurrence of a known secret value; empty secrets are ignored. */
+export function redactText(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret !== '') out = out.split(secret).join(REDACTED);
+  }
+  return out;
+}
+
+/** Deep copy with sensitive keys masked and known secret values removed from every string. */
+export function redactJson(value: unknown, secrets: readonly string[]): unknown {
+  if (typeof value === 'string') return redactText(value, secrets);
+  if (Array.isArray(value)) return value.map((v) => redactJson(v, secrets));
+  if (typeof value === 'object' && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(value)) {
+      Object.defineProperty(out, redactText(key, secrets), {
+        value: REDACTED_KEYS.has(key.toLowerCase()) ? REDACTED : redactJson(v, secrets),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  }
+  return value;
+}

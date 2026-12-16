@@ -6,3 +6,32 @@ header { display: flex; justify-content: space-between; align-items: center; fle
 .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 1rem; }
 .panel { background: #fff; border: 1px solid #d5dae3; border-radius: 8px; padding: 1rem; }
 .panel h2 { margin-top: 0; font-size: 1.05rem; }
+.layout { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 1rem; margin-top: 1rem; align-items: start; }
+.workspace { display: grid; gap: 1rem; }
+.explorer ul, .tag-group ul { list-style: none; padding: 0; margin: 0; }
+.tag-group h3 { font-size: 0.9rem; margin: 0.75rem 0 0.25rem; text-transform: uppercase; color: #5b6472; }
+.operation { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 0.25rem 0.4rem; cursor: pointer; }
+.operation.selected { background: #e3e7ee; border-color: #9aa5b8; }
+.method-badge { display: inline-block; min-width: 3.5rem; text-align: center; border-radius: 4px; padding: 0 0.3rem; font-size: 0.75rem; font-weight: 600; background: #d5dae3; }
+.method-badge.get { background: #cfe9d6; }
+.method-badge.post { background: #d4e2f7; }
+.method-badge.put, .method-badge.patch { background: #f7e6c4; }
+.method-badge.delete { background: #f5cfcf; }
+.tabs { display: flex; gap: 0.25rem; margin-bottom: 0.5rem; }
+.tab { border: 1px solid #d5dae3; background: #fff; border-radius: 6px; padding: 0.25rem 0.75rem; cursor: pointer; }
+.tab.selected { background: #e3e7ee; }
+.row { display: flex; gap: 0.5rem; }
+.row input { flex: 1; }
+.param-row { display: grid; gap: 0.15rem; margin-bottom: 0.5rem; }
+.required { color: #b42318; }
+.error { color: #b42318; border: 1px solid #f0b4ae; background: #fdf0ef; border-radius: 6px; padding: 0.5rem; }
+.success { color: #067647; }
+.notice { background: #fff4d6; padding: 0.4rem; border-radius: 6px; }
+.badge.offline { background: #fff4d6; }
+.badge.live { background: #d1f0dc; }
+.muted { color: #5b6472; font-size: 0.85rem; }
+.status.ok { color: #067647; }
+.status.bad { color: #b42318; }
+.body { background: #f5f6f8; border: 1px solid #d5dae3; border-radius: 6px; padding: 0.5rem; overflow: auto; max-height: 24rem; white-space: pre-wrap; word-break: break-word; }
+.headers { list-style: none; padding: 0; font-size: 0.85rem; }
+@media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }

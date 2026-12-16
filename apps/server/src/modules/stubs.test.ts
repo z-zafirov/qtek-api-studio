@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../http/errors.js';
 import { assist } from './ai/index.js';
 import { runAssertions } from './assertions/index.js';
-import { listCollections } from './collections/index.js';
 import { exportPlaywright } from './playwright-export/index.js';
 import { buildReport } from './reporting/index.js';
 import { designTests } from './test-design/index.js';
@@ -25,7 +24,6 @@ describe('module stubs', () => {
   it.each([
     ['ai', assist],
     ['assertions', runAssertions],
-    ['collections', listCollections],
     ['playwright-export', exportPlaywright],
     ['reporting', buildReport],
     ['test-design', designTests],
@@ -34,13 +32,18 @@ describe('module stubs', () => {
     expect(() => fn()).toThrow(NotImplementedError);
   });
 
-  it('performs no outbound HTTP in server sources', () => {
+  it('performs outbound HTTP only in the single gateway', () => {
+    const gateway = join('modules', 'security', 'outbound-http.ts');
     const files = sourceFiles(srcRoot);
     expect(files.length).toBeGreaterThan(10);
+    expect(files.filter((f) => f.endsWith(gateway))).toHaveLength(1);
     for (const file of files) {
+      if (file.endsWith(gateway)) continue;
       const text = readFileSync(file, 'utf8');
       expect(text, file).not.toMatch(/fetch\(/);
       expect(text, file).not.toMatch(/https?\.request/);
+      expect(text, file).not.toMatch(/^import (?!type )[^;]*from 'node:https?'/m);
     }
+    expect(readFileSync(join(srcRoot, gateway), 'utf8')).toMatch(/http\.request|transport\.request/);
   });
 });

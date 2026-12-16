@@ -1,0 +1,86 @@
+import {
+  ApiCollectionSchema,
+  CollectionListResponseSchema,
+  CredentialListResponseSchema,
+  EnvironmentListResponseSchema,
+  ErrorEnvelopeSchema,
+  ExecutionResultSchema,
+  ImportResponseSchema,
+  type ApiCollection,
+  type CollectionSummary,
+  type CredentialRefSummary,
+  type EnvironmentSummary,
+  type ExecuteRequest,
+  type ExecutionResult,
+  type ImportRequest,
+  type ImportResponse,
+} from '@studio/contracts';
+import type { ZodType } from 'zod';
+
+export interface ClientError {
+  code: string;
+  message: string;
+  details?: { path: string; message: string }[];
+}
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ClientError };
+
+type FetchImpl = typeof fetch;
+
+async function call<T>(fetchImpl: FetchImpl, path: string, schema: ZodType<T>, init?: RequestInit): Promise<ApiResult<T>> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`/api${path}`, init);
+  } catch {
+    return { ok: false, error: { code: 'NETWORK', message: 'Backend unreachable' } };
+  }
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return { ok: false, error: { code: 'BAD_RESPONSE', message: `Unexpected response (HTTP ${res.status})` } };
+  }
+  if (res.ok) {
+    const parsed = schema.safeParse(body);
+    if (parsed.success) return { ok: true, data: parsed.data };
+    return { ok: false, error: { code: 'BAD_RESPONSE', message: 'Unexpected response shape' } };
+  }
+  const envelope = ErrorEnvelopeSchema.safeParse(body);
+  if (envelope.success) {
+    const { code, message, details } = envelope.data.error;
+    return { ok: false, error: { code, message, ...(details === undefined ? {} : { details }) } };
+  }
+  return { ok: false, error: { code: 'BAD_RESPONSE', message: `Backend returned HTTP ${res.status}` } };
+}
+
+const jsonPost = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export function importSpec(req: ImportRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<ImportResponse>> {
+  return call(fetchImpl, '/openapi/import', ImportResponseSchema, jsonPost(req));
+}
+
+export async function listCollections(fetchImpl: FetchImpl = fetch): Promise<ApiResult<CollectionSummary[]>> {
+  const r = await call(fetchImpl, '/collections', CollectionListResponseSchema);
+  return r.ok ? { ok: true, data: r.data.collections } : r;
+}
+
+export function getCollection(id: string, fetchImpl: FetchImpl = fetch): Promise<ApiResult<ApiCollection>> {
+  return call(fetchImpl, `/collections/${encodeURIComponent(id)}`, ApiCollectionSchema);
+}
+
+export async function listEnvironments(fetchImpl: FetchImpl = fetch): Promise<ApiResult<EnvironmentSummary[]>> {
+  const r = await call(fetchImpl, '/environments', EnvironmentListResponseSchema);
+  return r.ok ? { ok: true, data: r.data.environments } : r;
+}
+
+export async function listCredentials(fetchImpl: FetchImpl = fetch): Promise<ApiResult<CredentialRefSummary[]>> {
+  const r = await call(fetchImpl, '/security/credentials', CredentialListResponseSchema);
+  return r.ok ? { ok: true, data: r.data.credentials } : r;
+}
+
+export function executeRequest(req: ExecuteRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<ExecutionResult>> {
+  return call(fetchImpl, '/requests/execute', ExecutionResultSchema, jsonPost(req));
+}

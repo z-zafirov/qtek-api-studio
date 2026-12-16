@@ -3,7 +3,7 @@ import { ConfigError, loadServerConfig } from './env.js';
 
 describe('loadServerConfig', () => {
   it('uses safe defaults', () => {
-    expect(loadServerConfig({})).toEqual({ host: '127.0.0.1', port: 3001, aiMode: 'disabled' });
+    expect(loadServerConfig({})).toEqual({ host: '127.0.0.1', port: 3001, aiMode: 'disabled', chargeDemoEnabled: false });
   });
   it.each(['abc', '70000', '0'])('rejects PORT=%s', (PORT) => {
     expect(() => loadServerConfig({ PORT })).toThrow(ConfigError);
@@ -27,6 +27,19 @@ describe('loadServerConfig', () => {
       expect(err).toBeInstanceOf(ConfigError);
       expect((err as Error).message).toMatch(/^Invalid server configuration:/);
       expect((err as Error).message).not.toContain('shh-value');
+    }
+  });
+  it('parses CHARGE_DEMO_ENABLED', () => {
+    expect(loadServerConfig({ CHARGE_DEMO_ENABLED: 'true' }).chargeDemoEnabled).toBe(true);
+    expect(loadServerConfig({ CHARGE_DEMO_ENABLED: 'false' }).chargeDemoEnabled).toBe(false);
+  });
+  it('rejects a bad CHARGE_DEMO_ENABLED without echoing it', () => {
+    try {
+      loadServerConfig({ CHARGE_DEMO_ENABLED: 'yes-please' });
+      expect.unreachable();
+    } catch (err) {
+      expect((err as Error).message).toContain('CHARGE_DEMO_ENABLED must be true or false');
+      expect((err as Error).message).not.toContain('yes-please');
     }
   });
 });
