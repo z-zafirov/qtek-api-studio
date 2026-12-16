@@ -1,4 +1,7 @@
 import {
+  AiAssistResponseSchema,
+  AiContextPreviewResponseSchema,
+  AiStatusResponseSchema,
   ApiCollectionSchema,
   CollectionListResponseSchema,
   CredentialListResponseSchema,
@@ -9,6 +12,10 @@ import {
   GenerateTestsResponseSchema,
   ImportResponseSchema,
   TestRunDetailSchema,
+  type AiAssistRequest,
+  type AiAssistResponse,
+  type AiContextPreviewResponse,
+  type AiStatusResponse,
   type ApiCollection,
   type CollectionSummary,
   type CredentialRefSummary,
@@ -104,4 +111,17 @@ export function runTests(req: RunTestsRequest, fetchImpl: FetchImpl = fetch): Pr
 
 export function exportPlaywright(req: ExportPlaywrightRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<ExportPlaywrightResponse>> {
   return call(fetchImpl, '/export/playwright', ExportPlaywrightResponseSchema, jsonPost(req));
+}
+
+export function getAiStatus(fetchImpl: FetchImpl = fetch): Promise<ApiResult<AiStatusResponse>> {
+  return call(fetchImpl, '/ai/status', AiStatusResponseSchema);
+}
+
+/** "What is sent": the exact context an assist call would give the provider. Calls no provider. */
+export function previewAiContext(req: AiAssistRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<AiContextPreviewResponse>> {
+  return call(fetchImpl, '/ai/context', AiContextPreviewResponseSchema, jsonPost(req));
+}
+
+export function requestAiAssist(req: AiAssistRequest, fetchImpl: FetchImpl = fetch): Promise<ApiResult<AiAssistResponse>> {
+  return call(fetchImpl, '/ai/assist', AiAssistResponseSchema, jsonPost(req));
 }

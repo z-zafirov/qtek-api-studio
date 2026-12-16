@@ -45,11 +45,11 @@ HTML reports include request headers.
 
 ## Scripts
 
-`dev`, `build`, `typecheck`, `lint`, `test` (includes `test:export`), `test:export`, `check:secrets`, `validate` (runs everything).
+`dev`, `build`, `typecheck`, `lint`, `test` (includes `test:export`), `test:export`, `check:secrets`, `check:security` (G7/G8 leakage, egress and AI-mode suite), `validate` (runs everything).
 
 ## Limitations
 
-- AI is not implemented; the AI panel reads "Not implemented in W0". The Playwright export does not cover OPTIONS operations (blocked and marked), and the exported code does not replicate the studio's DNS pinning or private-address block: it relies on the exact approved origins.
+- AI assistance has no live provider: `AI_MODE=live` is refused (no E4 handoff, so no approved provider or endpoint exists). The Playwright export does not cover OPTIONS operations (blocked and marked), and the exported code does not replicate the studio's DNS pinning or private-address block: it relies on the exact approved origins.
 - Test runs are in-memory (20 runs), sequential, one at a time, max 20 cases and 60 s per run, no retries. The Playwright Golden Path (`tests/api/w3.spec.ts`) starts its own FALLBACK fixture server on :4010, so stop `npm run dev` before `npm test`.
 - Swagger 2.0 and external `$ref`s are refused. Swagger UI pages that build the spec URL in JavaScript are not guessed: provide the direct URL or upload the file.
 - Array/object parameters (e.g. `deepObject`) and server path prefixes are not executed; Basic auth is not applied; production has no credential source, so protected operations return `CREDENTIAL_UNAVAILABLE`.
@@ -57,3 +57,11 @@ HTML reports include request headers.
 - In-memory storage only (20 collections), no auth.
 - Editing `packages/contracts` during `npm run dev` needs a restart or `npm run build:contracts`.
 - The tracked LibreOffice lock file at the repo root should be removed by the operator.
+
+## AI assistance (W5)
+
+- Modes: `AI_MODE=disabled` (default; nothing is sent) and `AI_MODE=mock` (deterministic, labelled `MOCK`, not an AI model). `live` is refused until a corporate provider is approved.
+- Routes: `GET /api/ai/status` (actual mode and limitations), `POST /api/ai/context` ("what is sent" preview, works in every mode) and `POST /api/ai/assist` (`failure-analysis` for one failed result, `coverage-suggestions` for one operation).
+- The server builds the context from an allowlist (method, path, path/query parameter constraints, status codes, verdict facts). Headers, cookies, examples, bodies, evidence and credentials never leave it. Provider output is validated; an invalid proposal is shown as rejected with its reason.
+- Proposals always need review. In the UI: Accept, then Mark reviewed, then Run. An unreviewed proposal is skipped and sends nothing.
+- Limitations: no infrastructure egress control exists; protection is application-level (destination allowlist, no redirects, no external `$ref`).

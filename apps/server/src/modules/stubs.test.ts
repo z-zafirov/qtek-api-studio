@@ -2,8 +2,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { NotImplementedError } from '../http/errors.js';
-import { assist } from './ai/index.js';
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -16,8 +14,27 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('module stubs', () => {
-  it('ai throws NotImplementedError', () => {
-    expect(() => assist()).toThrow(NotImplementedError);
+  it('ai never executes, evaluates input or touches a credential seam', () => {
+    const files = sourceFiles(join(srcRoot, 'modules', 'ai'));
+    expect(files.length).toBeGreaterThanOrEqual(5);
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      for (const banned of [
+        'createRequestExecutor',
+        'RequestExecutor',
+        'startTestRun',
+        'createTestRunner',
+        'CredentialResolver',
+        'credentialResolver',
+        'credentials.js',
+        'outbound-http',
+        'eval(',
+        'new Function',
+        'child_process',
+      ]) {
+        expect(text, `${file} contains ${banned}`).not.toContain(banned);
+      }
+    }
   });
 
   it('performs outbound HTTP only in the single gateway', () => {

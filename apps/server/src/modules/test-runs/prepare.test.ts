@@ -193,3 +193,42 @@ describe('prepareRun', () => {
     expect(err.details?.[0]?.path).toBe('includeIntentionalFailure');
   });
 });
+
+describe('prepareRun with server-issued AI proposals (D-31)', () => {
+  let proposal: TestCase;
+  beforeAll(() => {
+    const [base] = generated(fallback, 'listStations', ['positive']) as [TestCase];
+    proposal = { ...structuredClone(base), id: 'ai_0123456789abcdef', requiresReview: true, rationale: 'MOCK: proposal' };
+  });
+  const lookup =
+    (collectionId = fallback.id) =>
+    (id: string) =>
+      id === proposal.id ? { collectionId, testCase: structuredClone(proposal) } : undefined;
+  const withProposals = (cases: TestCase[], proposals?: ReturnType<typeof lookup>, reviewed = false) => ({ ...input(cases, { reviewed }), ...(proposals === undefined ? {} : { proposals }) });
+
+  it('accepts a stored proposal submitted unchanged and keeps the review flag', () => {
+    const prepared = prepareRun(withProposals([proposal], lookup()));
+    expect(prepared.items[0]).toMatchObject({ reviewed: false, testCase: { id: proposal.id, requiresReview: true } });
+    expect(prepareRun(withProposals([proposal], lookup(), true)).items[0]?.reviewed).toBe(true);
+  });
+  it.each([
+    ['a changed query value', (p: TestCase): TestCase => ({ ...p, request: { ...p.request, queryParams: { page_size: '3' } } })],
+    ['a dropped assertion', (p: TestCase): TestCase => ({ ...p, assertions: p.assertions.slice(1) })],
+    ['requiresReview:false', (p: TestCase): TestCase => ({ ...p, requiresReview: false })],
+    ['a credentialRef', (p: TestCase): TestCase => ({ ...p, request: { ...p.request, credentialRef: 'ref1' } })],
+  ])('refuses %s with the mismatch error', (_name, tamper) => {
+    const err = refusal(() => prepareRun(withProposals([tamper(proposal)], lookup())));
+    expect([err.status, err.code, err.details?.[0]?.path]).toEqual([400, 'VALIDATION_FAILED', 'cases.0']);
+  });
+  it('refuses an unknown ai_ id and a proposal stored for another collection', () => {
+    expect(refusal(() => prepareRun(withProposals([{ ...proposal, id: 'ai_ffffffffffffffff' }], lookup()))).status).toBe(400);
+    expect(refusal(() => prepareRun(withProposals([proposal], lookup('other')))).status).toBe(400);
+  });
+  it('without a lookup an ai_ case is refused exactly as before', () => {
+    expect(refusal(() => prepareRun(withProposals([proposal]))).details?.[0]?.path).toBe('cases.0');
+  });
+  it('never uses a proposal as the CH-07 demo source', () => {
+    const err = refusal(() => prepareRun({ ...withProposals([proposal], lookup(), true), request: { ...withProposals([proposal], lookup(), true).request, includeIntentionalFailure: true } }));
+    expect(err.details?.[0]?.path).toBe('includeIntentionalFailure');
+  });
+});

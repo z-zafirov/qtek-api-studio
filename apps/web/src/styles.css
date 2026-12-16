@@ -47,3 +47,6 @@ header { display: flex; justify-content: space-between; align-items: center; fle
 .badge.demo { background: #fde7c2; }
 .panel.run-summary { grid-column: 1 / -1; overflow-x: auto; }
 .panel.export { grid-column: 1 / -1; overflow-x: auto; }
+.panel.ai { grid-column: 1 / -1; overflow-x: auto; }
+.panel.ai .row { align-items: center; margin: 0.25rem 0; }
+.panel.ai .row input { flex: none; }

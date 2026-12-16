@@ -1,16 +1,21 @@
+import type { AiAssistRequest } from '@studio/contracts';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { fetchHealth, type HealthState } from './api/health-client.js';
 import {
   executeRequest,
   exportPlaywright,
   generateTests,
+  getAiStatus,
   getCollection,
   importSpec,
   listCollections,
   listCredentials,
   listEnvironments,
+  previewAiContext,
+  requestAiAssist,
   runTests,
 } from './api/studio-client.js';
+import { AiPanel } from './components/AiPanel.js';
 import { AppShell } from './components/AppShell.js';
 import { CollectionExplorer } from './components/CollectionExplorer.js';
 import { ExportPanel } from './components/ExportPanel.js';
@@ -37,6 +42,7 @@ export function App() {
 
   useEffect(() => {
     void fetchHealth().then(setHealth);
+    void getAiStatus().then((r) => dispatch(r.ok ? { type: 'ai-status-loaded', status: r.data } : { type: 'ai-status-failed', error: r.error }));
     void listEnvironments().then((r) => r.ok && dispatch({ type: 'environments-loaded', environments: r.data }));
     void listCredentials().then((r) => r.ok && dispatch({ type: 'credentials-loaded', credentials: r.data }));
     void listCollections().then(async (r) => {
@@ -108,14 +114,54 @@ export function App() {
     else dispatch({ type: 'export-failed', token, error: r.error });
   }
 
+  async function onAiPreview(req: AiAssistRequest): Promise<void> {
+    const token = nextToken();
+    dispatch({ type: 'ai-preview-started', token });
+    const r = await previewAiContext(req);
+    if (r.ok) dispatch({ type: 'ai-preview-succeeded', token, response: r.data });
+    else dispatch({ type: 'ai-preview-failed', token, error: r.error });
+  }
+
+  async function onAiAssist(req: AiAssistRequest): Promise<void> {
+    const token = nextToken();
+    dispatch({ type: 'ai-assist-started', token });
+    const r = await requestAiAssist(req);
+    if (r.ok) dispatch({ type: 'ai-assist-succeeded', token, response: r.data });
+    else dispatch({ type: 'ai-assist-failed', token, error: r.error });
+  }
+
+  const coverageRequest: Extract<AiAssistRequest, { action: 'coverage-suggestions' }> | undefined =
+    state.activeCollection !== undefined && operation !== undefined && (state.draft?.environmentId ?? '') !== ''
+      ? { action: 'coverage-suggestions', collectionId: state.activeCollection.id, operationId: operation.id, environmentId: state.draft?.environmentId ?? '' }
+      : undefined;
+  const lastRun = state.run.kind === 'result' ? state.run.run : undefined;
+
   return (
     <AppShell
       health={health}
+      aiPanel={
+        <AiPanel
+          status={state.ai.status}
+          {...(operation === undefined ? {} : { operation })}
+          {...(coverageRequest === undefined ? {} : { coverageRequest })}
+          {...(lastRun === undefined ? {} : { runId: lastRun.id })}
+          failedResults={lastRun?.results.filter((r) => r.verdict === 'failed' || r.verdict === 'error') ?? []}
+          preview={state.ai.preview}
+          assist={state.ai.assist}
+          contextFrom={state.ai.contextFrom}
+          acceptedIds={state.ai.acceptedProposals.map((p) => p.id)}
+          canRequest={state.ai.preview.kind !== 'loading' && state.ai.assist.kind !== 'loading'}
+          onPreview={(req) => void onAiPreview(req)}
+          onAssist={(req) => void onAiAssist(req)}
+          onAccept={(caseId) => dispatch({ type: 'ai-proposal-accepted', caseId })}
+        />
+      }
       runSummary={<RunSummaryPanel run={state.run} />}
       exportPanel={<ExportPanel exportState={state.exportState} />}
       testDesign={
         <TestDesignPanel
           {...(operation === undefined ? {} : { operation })}
+          acceptedProposals={state.ai.acceptedProposals}
           categories={state.designCategories}
           canGenerate={generateRequest !== undefined}
           design={state.design}
