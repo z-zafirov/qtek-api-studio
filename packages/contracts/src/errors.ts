@@ -20,8 +20,32 @@ export const ErrorCodeSchema = z.enum([
   'AI_DISABLED',
   'AI_UNAVAILABLE',
   'AI_OUTPUT_INVALID',
+  'AUTHORIZATION_DENIED',
+  'CONFIRMATION_REQUIRED',
+  'PRECONDITION_UNRESOLVED',
+  'AUTH_FAILED',
+  'AUTH_CONFIG_INVALID',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
+
+/** Why a request or operation is blocked. Lives here because the error envelope carries it. */
+export const BlockReasonSchema = z.enum([
+  'environment-unknown',
+  'environment-disabled',
+  'method-not-allowed',
+  'no-authorization-rule',
+  'profile-not-permitted',
+  'resource-not-test-owned',
+  'confirmation-required',
+  'unresolved-precondition',
+  'credential-missing',
+  'profile-environment-mismatch',
+  'not-authenticated',
+  'credential-expired',
+  'unsupported-scheme',
+  'token-operation-reserved',
+]);
+export type BlockReason = z.infer<typeof BlockReasonSchema>;
 
 export const ErrorEnvelopeSchema = z
   .object({
@@ -29,6 +53,7 @@ export const ErrorEnvelopeSchema = z
       .object({
         code: ErrorCodeSchema,
         message: z.string(),
+        reason: BlockReasonSchema.optional(),
         details: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
       })
       .strict(),

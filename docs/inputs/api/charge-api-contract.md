@@ -50,6 +50,15 @@ The public read-only GETs are `/api/stations`, `/api/stations/{station_id}`, `/a
 
 Security schemes: `HTTPBasic` (http/basic) and `HTTPBearer` (http/bearer); the token comes from `POST /auth/token`. W1 supports neither in production: no credential source is configured, so protected operations return `422 CREDENTIAL_UNAVAILABLE`. Basic is a known gap even with a resolver.
 
+### `POST /auth/token` (as read from `charge.openapi.json`; W1 discovery, not the E2 contract)
+
+- Request: JSON `{username, password}`.
+- 200: `{access_token, token_type, expires_in}`. Error responses: 401 (wrong credential) and 422 (bad body).
+- Bearer is used by driver operations; HTTPBasic by staff writes.
+- Live token acquisition: **BLOCKED** until an operator supplies a credential profile and credentials (`STUDIO_AUTH_CONFIG` and environment variables).
+- Live writes: **BLOCKED**: `charge-demo` allows GET/HEAD/OPTIONS only.
+- The synthetic FALLBACK auth/CRUD fixture (D-37) exercises the mechanism locally; it proves nothing about Charge.
+
 ## Formats
 
 JSON; XML via `Accept` or `?format=xml` according to the descriptions. XML and SOAP bodies are shown as text and never rendered.

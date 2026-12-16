@@ -5,6 +5,10 @@ import { z } from 'zod';
 export const HttpMethodSchema = z.enum(['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']);
 export type HttpMethod = z.infer<typeof HttpMethodSchema>;
 
+/** How the executor treats credentials for one request. */
+export const AuthIntentSchema = z.enum(['configured', 'none', 'synthetic-invalid']);
+export type AuthIntent = z.infer<typeof AuthIntentSchema>;
+
 /** JSON-safe, server-bounded schema fragment (cycles and excess depth are replaced by markers). */
 export const JsonSchemaValueSchema = z.unknown();
 
@@ -54,6 +58,17 @@ export const ResponseSchemaSchema = z.object({
 });
 export type ResponseSchema = z.infer<typeof ResponseSchemaSchema>;
 
+export const OAuthFlowSummarySchema = z
+  .object({
+    type: z.enum(['implicit', 'password', 'clientCredentials', 'authorizationCode']),
+    authorizationUrl: z.string().optional(),
+    tokenUrl: z.string().optional(),
+    refreshUrl: z.string().optional(),
+    scopes: z.array(z.object({ name: z.string(), description: z.string().optional() })),
+  })
+  .strict();
+export type OAuthFlowSummary = z.infer<typeof OAuthFlowSummarySchema>;
+
 export const SecuritySchemeSummarySchema = z.object({
   name: z.string(),
   type: z.enum(['http', 'apiKey', 'oauth2', 'openIdConnect', 'mutualTLS']),
@@ -62,6 +77,9 @@ export const SecuritySchemeSummarySchema = z.object({
   in: z.enum(['query', 'header', 'cookie']).optional(),
   paramName: z.string().optional(),
   description: z.string().optional(),
+  /** Documentation only: these URLs are never fetched and never join the destination registry. */
+  flows: z.array(OAuthFlowSummarySchema).optional(),
+  openIdConnectUrl: z.string().optional(),
 });
 export type SecuritySchemeSummary = z.infer<typeof SecuritySchemeSummarySchema>;
 
@@ -82,6 +100,9 @@ export const ApiOperationSchema = z.object({
   deprecated: z.boolean().default(false),
   security: z.array(SecurityRequirementSchema).default([]),
   requiresAuth: z.boolean().default(false),
+  securitySource: z.enum(['operation', 'global', 'none']).default('none'),
+  /** True when one alternative is `{}` and another is not empty. */
+  authOptional: z.boolean().default(false),
   parameters: z.array(ParameterDefinitionSchema),
   requestSchema: RequestSchemaSchema.optional(),
   responses: z.record(z.string(), ResponseSchemaSchema),
@@ -166,6 +187,9 @@ export const ExecuteRequestSchema = ApiRequestSchema.extend({
   pathParams: boundedRecord,
   queryParams: boundedRecord,
   headers: boundedRecord.refine((r) => Object.keys(r).length <= 30, 'At most 30 headers'),
+  /** Absent means `configured`. */
+  authIntent: AuthIntentSchema.optional(),
+  confirmStateChange: z.boolean().optional(),
 }).strict();
 export type ExecuteRequest = z.infer<typeof ExecuteRequestSchema>;
 

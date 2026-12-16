@@ -42,4 +42,9 @@ describe('loadServerConfig', () => {
       expect((err as Error).message).not.toContain('yes-please');
     }
   });
+  it('reads STUDIO_AUTH_CONFIG', () => {
+    expect(loadServerConfig({ STUDIO_AUTH_CONFIG: '/etc/studio/auth.json' }).authConfigPath).toBe('/etc/studio/auth.json');
+    expect(loadServerConfig({ STUDIO_AUTH_CONFIG: '' }).authConfigPath).toBeUndefined();
+    expect('authConfigPath' in loadServerConfig({})).toBe(false);
+  });
 });

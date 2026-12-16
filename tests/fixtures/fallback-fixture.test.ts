@@ -58,4 +58,12 @@ describe('FALLBACK fixture', () => {
     expect(raw.factors).toEqual(['A', 'B', 'C'].map((name) => ({ name, values: ['0', '1'] })));
     expect(loadSyntheticPairwiseFixture().factors).toEqual(raw.factors);
   });
+  it('has a labelled auth/CRUD spec on the fallback origin with local refs only', () => {
+    const auth = JSON.parse(readFileSync(join(dir, 'auth-crud.openapi.json'), 'utf8')) as typeof spec;
+    expect(auth.info.title.startsWith('FALLBACK')).toBe(true);
+    expect(auth['x-fixture']).toEqual({ kind: 'synthetic-fallback', verified: false });
+    expect(auth.servers[0]?.url).toBe(spec.servers[0]?.url);
+    for (const path of Object.keys(auth.paths)) expect(path.startsWith('/fallback/')).toBe(true);
+    expect(findExternalRefs(auth)).toEqual([]);
+  });
 });

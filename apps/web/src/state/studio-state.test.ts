@@ -41,6 +41,8 @@ const op = (over: Partial<ApiOperation> & Pick<ApiOperation, 'id' | 'path'>): Ap
   deprecated: false,
   security: [],
   requiresAuth: false,
+  securitySource: 'none',
+  authOptional: false,
   parameters: [],
   responses: {},
   ...over,
@@ -66,6 +68,7 @@ const collection = (dataClass: 'live' | 'synthetic' | 'local-file' = 'synthetic'
   provenance: { kind: 'file', dataClass, importedAt: '2026-12-16T00:00:00.000Z' },
   declaredServers: [],
   tags: [],
+  globalSecurity: [],
   securitySchemes: [],
   operations: [getStation, create, op({ id: 'health', path: '/health' })],
 });
