@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest';
+import { ErrorEnvelopeSchema } from './errors.js';
+
+describe('ErrorEnvelopeSchema', () => {
+  it('accepts the envelope with and without details', () => {
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'NOT_FOUND', message: 'x' } }).success).toBe(true);
+    expect(
+      ErrorEnvelopeSchema.safeParse({
+        error: { code: 'VALIDATION_FAILED', message: 'x', details: [{ path: 'a', message: 'b' }] },
+      }).success,
+    ).toBe(true);
+  });
+  it('rejects an unknown code', () => {
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'BOOM', message: 'x' } }).success).toBe(false);
+  });
+  it('rejects extra keys', () => {
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'NOT_FOUND', message: 'x', stack: 's' } }).success).toBe(false);
+    expect(ErrorEnvelopeSchema.safeParse({ error: { code: 'NOT_FOUND', message: 'x' }, extra: 1 }).success).toBe(false);
+  });
+});

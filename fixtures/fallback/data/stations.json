@@ -1,0 +1,5 @@
+[
+  { "id": "fallback-station-001", "name": "Fictional Station Alpha", "status": "available" },
+  { "id": "fallback-station-002", "name": "Fictional Station Beta", "status": "occupied" },
+  { "id": "fallback-station-003", "name": "Fictional Station Gamma", "status": "offline" }
+]

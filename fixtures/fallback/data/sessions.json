@@ -1,0 +1,4 @@
+[
+  { "id": "fallback-session-001", "stationId": "fallback-station-001", "energyKwh": 12.5 },
+  { "id": "fallback-session-002", "stationId": "fallback-station-002", "energyKwh": 0 }
+]

@@ -1,0 +1,77 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "FALLBACK – Synthetic Charge-like API (fictional)",
+    "description": "FALLBACK fixture. Synthetic and fictional; it is not the real Charge contract and is not evidence of any real API behaviour.",
+    "version": "0.0.0-fallback"
+  },
+  "x-fixture": { "kind": "synthetic-fallback", "verified": false },
+  "servers": [{ "url": "http://127.0.0.1:4010" }],
+  "paths": {
+    "/fallback/v1/stations": {
+      "get": {
+        "operationId": "listStations",
+        "responses": {
+          "200": {
+            "description": "Fictional station list",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Station" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fallback/v1/stations/{stationId}": {
+      "get": {
+        "operationId": "getStation",
+        "parameters": [{ "name": "stationId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "Fictional station",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Station" } } }
+          },
+          "404": { "description": "Station not found" }
+        }
+      }
+    },
+    "/fallback/v1/sessions": {
+      "get": {
+        "operationId": "listSessions",
+        "responses": {
+          "200": {
+            "description": "Fictional session list",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Session" } }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Station": {
+        "type": "object",
+        "required": ["id", "name", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "status": { "type": "string", "enum": ["available", "occupied", "offline"] }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": ["id", "stationId", "energyKwh"],
+        "properties": {
+          "id": { "type": "string" },
+          "stationId": { "type": "string" },
+          "energyKwh": { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

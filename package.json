@@ -1,0 +1,47 @@
+{
+  "name": "secure-ai-api-test-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:contracts": "npm run build -w @studio/contracts",
+    "dev": "npm run build:contracts && concurrently -k -n server,web \"npm run dev -w @studio/server\" \"npm run dev -w @studio/web\"",
+    "build": "npm run build -w @studio/contracts && npm run build -w @studio/server && npm run build -w @studio/web",
+    "typecheck": "npm run build:contracts && npm run typecheck --workspaces && tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "npm run build:contracts && vitest run && playwright test",
+    "check:secrets": "tsx scripts/check-secrets.ts",
+    "validate": "npm run check:secrets && npm run lint && npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
