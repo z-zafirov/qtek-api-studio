@@ -1,4 +1,4 @@
-import type { AiAssistResponse, AiContextPreviewResponse, AiStatusResponse, ApiCollection, ApiOperation, ExportPlaywrightResponse, GenerateTestsResponse, TestRunDetail, TestRunResult } from '@studio/contracts';
+import type { AiAssistResponse, AiContextPreviewResponse, AiStatusResponse, ApiCollection, ApiOperation, CaseEligibility, EligibilityBucket, ExportPlaywrightResponse, GenerateTestsResponse, PreflightResponse, StoredTestCase, TestCaseListResponse, TestRunDetail, TestRunResult } from '@studio/contracts';
 
 export const param = (name: string, location: 'path' | 'query' | 'header', over: Record<string, unknown> = {}) => ({
   name,
@@ -276,4 +276,94 @@ export const aiAssistResponse: AiAssistResponse = {
     },
   ],
   rejected: [{ index: 1, reason: 'Proposals may not set headers' }],
+};
+
+const SUITE_TIME = '2026-12-16T00:00:00.000Z';
+
+/** A stored case of `col_1`; ids are `tcr_` + 16 hex digits. FALLBACK data. */
+export const storedCase = (over: Partial<StoredTestCase> & Pick<StoredTestCase, 'id'>): StoredTestCase => ({
+  operationId: 'getStation',
+  category: 'positive',
+  request: { operationId: 'getStation', environmentId: 'charge-fallback', pathParams: { stationId: 'fallback-station-001' }, queryParams: {}, headers: {} },
+  assertions: [{ type: 'status', expected: 200 }],
+  requiresReview: false,
+  rationale: 'positive baseline',
+  collectionId: 'col_1',
+  name: `Case ${over.id}`,
+  description: '',
+  notes: '',
+  origin: 'generated',
+  generation: { kind: 'designer', generatedCaseId: 'tc_0123456789abcdef', environmentId: 'charge-fallback', categories: ['positive'], generatedAt: SUITE_TIME },
+  duplicatedFrom: null,
+  authIntent: 'none',
+  preconditions: [],
+  reviewStatus: 'not-required',
+  revision: 1,
+  createdAt: SUITE_TIME,
+  updatedAt: SUITE_TIME,
+  approvedAt: null,
+  approvedRevision: null,
+  modified: false,
+  hasGeneratedBaseline: true,
+  validation: { valid: true, draft: false, issues: [] },
+  ...over,
+});
+
+export const caseListResponse = (testCases: StoredTestCase[]): TestCaseListResponse => ({
+  collectionId: 'col_1',
+  storage: 'in-memory',
+  total: testCases.length,
+  testCases,
+  generation: [],
+});
+
+/** Eligibility of one stored case, as the preflight reports it. */
+export const caseEligibility = (c: StoredTestCase, over: Partial<CaseEligibility> = {}): CaseEligibility => ({
+  ref: { id: c.id, revision: c.revision },
+  name: c.name,
+  origin: c.origin,
+  operationId: c.operationId,
+  method: 'GET',
+  path: '/fallback/v1/stations/{stationId}',
+  category: c.category,
+  requiresAuth: false,
+  stateChanging: false,
+  executable: true,
+  needsConfirmation: false,
+  buckets: [],
+  reasons: [],
+  credentialRef: null,
+  authIntent: c.authIntent,
+  ...over,
+});
+
+export const preflightResponse = (cases: CaseEligibility[], selected = 0): PreflightResponse => {
+  const inBucket = (b: EligibilityBucket): number => cases.filter((c) => c.buckets.includes(b)).length;
+  return {
+    collectionId: 'col_1',
+    environment: { id: 'charge-fallback', label: 'Charge fallback', mode: 'offline', verification: 'synthetic-fallback', allowedMethods: ['GET'] },
+    storage: 'in-memory',
+    summary: {
+      total: cases.length,
+      selected,
+      executable: cases.filter((c) => c.executable).length,
+      reviewRequired: inBucket('review-required'),
+      authBlocked: inBucket('auth-blocked'),
+      policyBlocked: inBucket('policy-blocked'),
+      unresolvedPrecondition: inBucket('unresolved-precondition'),
+      invalid: inBucket('invalid'),
+      stale: inBucket('stale'),
+      protectedOps: 0,
+      stateChangingOps: 0,
+      stateChangingCases: 0,
+      missingCredentials: [],
+      missingApprovals: 0,
+    },
+    cases,
+    eligibleRefs: cases.filter((c) => c.executable).map((c) => c.ref),
+    confirmationRequired: cases.filter((c) => c.needsConfirmation).map((c) => c.ref),
+    limits: { maxCasesPerRun: 20, runTimeoutMs: 30000, maxStoredRuns: 20, retries: 0, sequential: true, maxBatches: 50 },
+    batchPlan: { required: false, batchSize: 20, batches: [], message: '' },
+    warnings: [],
+  };
 };

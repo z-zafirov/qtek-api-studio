@@ -14,7 +14,10 @@ export interface AiPanelProps {
   assist: AiState['assist'];
   /** The result whose context "What is sent" shows. */
   contextFrom: AiState['contextFrom'];
+  /** Proposal ids already added to the stored suite. */
   acceptedIds: readonly string[];
+  /** Proposals whose adoption request is in flight; their button stays disabled so one click stores one case. */
+  pendingIds?: readonly string[];
   /** False while a preview or an assist is in flight. */
   canRequest: boolean;
   onPreview: (req: AiAssistRequest) => void;
@@ -154,11 +157,11 @@ export function AiPanel(props: AiPanelProps) {
                     <td>
                       {props.acceptedIds.includes(p.id) ? (
                         <button type="button" disabled>
-                          Accepted
+                          Added
                         </button>
                       ) : (
-                        <button type="button" onClick={() => props.onAccept(p.id)}>
-                          Accept
+                        <button type="button" disabled={props.pendingIds?.includes(p.id) === true} onClick={() => props.onAccept(p.id)}>
+                          Add as test case (review required)
                         </button>
                       )}
                     </td>

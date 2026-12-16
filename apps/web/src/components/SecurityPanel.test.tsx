@@ -18,4 +18,9 @@ describe('SecurityPanel', () => {
     expect(html).not.toContain('cred-secret-id');
     expect(html).toContain('Theme preference is the only value stored in the browser.');
   });
+  it('renders AuthManagerPanel slot', () => {
+    const html = renderToStaticMarkup(<SecurityPanel environments={[]} credentials={[]} health={{ kind: 'loading' }} authSlot={<div id="auth-slot">Authentication</div>} />);
+    expect(html).toContain('id="auth-slot"');
+    expect(renderToStaticMarkup(<SecurityPanel environments={[]} credentials={[]} health={{ kind: 'loading' }} />)).not.toContain('auth-slot');
+  });
 });

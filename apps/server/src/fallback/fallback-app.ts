@@ -35,12 +35,15 @@ const DOCS_HTML = `<!DOCTYPE html>
 export interface FallbackOptions {
   auth?: { username: string; password: string; tokenTtlSeconds?: number };
   maxResources?: number;
+  /** Test-only: lists the tokens this fixture issued, so a UI test can prove none of them reaches the browser. Never enabled by default. */
+  exposeIssuedTokens?: boolean;
 }
 
 const DEFAULT_TOKEN_TTL_SECONDS = 3600;
 const DEFAULT_MAX_RESOURCES = 100;
 const RESOURCES_PATH = '/fallback/v1/test-resources';
 const TOKEN_PATH = '/fallback/v1/auth/token';
+const ISSUED_PATH = '/fallback/v1/auth/issued';
 
 function envelope(res: Response, status: number, code: ErrorEnvelope['error']['code'], message: string): void {
   const body: ErrorEnvelope = { error: { code, message } };
@@ -144,6 +147,7 @@ export function createFallbackApp(opts: FallbackOptions = {}): Express {
     tokens.set(token, Date.now() + ttl * 1000);
     res.json({ access_token: token, token_type: 'Bearer', expires_in: ttl });
   });
+  if (opts.exposeIssuedTokens === true) app.get(ISSUED_PATH, (_req, res) => res.json({ tokens: [...tokens.keys()] }));
 
   const notFound = (res: Response): void => envelope(res, 404, 'NOT_FOUND', 'Test resource not found');
   const bodyObject = (req: Request, res: Response): Record<string, unknown> | undefined => {

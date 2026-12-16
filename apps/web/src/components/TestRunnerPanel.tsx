@@ -4,15 +4,18 @@ import { Card } from './ui/Card.js';
 
 export interface TestRunnerPanelProps {
   selectedCount: number;
+  /** From the backend preflight; never computed here. */
+  eligibleCount: number;
   environment?: EnvironmentSummary;
-  /** False until there are cases (generated or accepted AI proposals): the demo case is reset by every generation. */
-  hasDesign: boolean;
   includeIntentionalFailure: boolean;
-  canRun: boolean;
+  /** The CH-07 demo runs for the active operation. */
+  canRunDemo: boolean;
   running: boolean;
   run: RunState;
   onToggleIntentionalFailure: () => void;
-  onRun: () => void;
+  onRunSelected: () => void;
+  onRunAllEligible: () => void;
+  onRunDemo: () => void;
   onViewReports: () => void;
 }
 
@@ -22,19 +25,18 @@ export function TestRunnerPanel(props: TestRunnerPanelProps) {
     <Card title="Test Runner" icon="runner">
       <dl className="summary-list">
         <div>Selected cases: {props.selectedCount}</div>
+        <div>Eligible cases: {props.eligibleCount}</div>
         <div>{environment === undefined ? 'Environment: none' : `Environment: ${environment.label} · ${environment.mode === 'live' ? 'LIVE' : 'OFFLINE'}`}</div>
         <div>Execution: sequential, one case at a time, no retries</div>
       </dl>
-      {!props.hasDesign && <p className="muted">Generate and select cases in Test Designer first.</p>}
       <p>
-        <label className="check">
-          <input type="checkbox" disabled={!props.hasDesign} checked={props.includeIntentionalFailure} onChange={props.onToggleIntentionalFailure} />
-          Add CH-07 — Intentional demonstration failure — not a confirmed QACraft Charge defect.
-        </label>
+        <button type="button" disabled={props.running || props.selectedCount === 0} onClick={props.onRunSelected}>
+          {`Run Selected (${props.selectedCount})`}
+        </button>{' '}
+        <button type="button" disabled={props.running || props.eligibleCount === 0} onClick={props.onRunAllEligible}>
+          {`Run All Eligible (${props.eligibleCount})`}
+        </button>
       </p>
-      <button type="button" disabled={!props.canRun || props.running} onClick={props.onRun}>
-        Run selected ({props.selectedCount})
-      </button>
       {run.kind === 'loading' && <p className="spinner">Running…</p>}
       {run.kind === 'error' && (
         <div className="error" role="alert">
@@ -49,6 +51,19 @@ export function TestRunnerPanel(props: TestRunnerPanelProps) {
           </button>
         </p>
       )}
+      <details>
+        <summary>Intentional-failure demo (CH-07, legacy inline run)</summary>
+        <p className="muted">A demo that does not use stored cases: it generates positive cases for the active operation and runs them inline.</p>
+        <p>
+          <label className="check">
+            <input type="checkbox" checked={props.includeIntentionalFailure} onChange={props.onToggleIntentionalFailure} />
+            Add CH-07 — Intentional demonstration failure — not a confirmed QACraft Charge defect.
+          </label>
+        </p>
+        <button type="button" disabled={props.running || !props.canRunDemo} onClick={props.onRunDemo}>
+          Run CH-07 demo
+        </button>
+      </details>
     </Card>
   );
 }

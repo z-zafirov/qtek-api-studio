@@ -1,6 +1,7 @@
 export type IconName =
   | 'overview' | 'collections' | 'client' | 'designer' | 'runner' | 'reports' | 'export' | 'ai' | 'security'
-  | 'pass' | 'fail' | 'error' | 'skip' | 'clock' | 'chart' | 'filter' | 'copy' | 'sun' | 'moon' | 'chevron';
+  | 'pass' | 'fail' | 'error' | 'skip' | 'clock' | 'chart' | 'filter' | 'copy' | 'sun' | 'moon' | 'chevron'
+  | 'lock' | 'unlock' | 'shield' | 'plus' | 'edit' | 'copy-case' | 'trash' | 'play' | 'check-all';
 
 const PATHS: Record<IconName, string> = {
   overview: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
@@ -23,6 +24,15 @@ const PATHS: Record<IconName, string> = {
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2',
   moon: 'M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z',
   chevron: 'M9 6l6 6-6 6',
+  lock: 'M6 11h12v9H6zM8 11V7a4 4 0 0 1 8 0v4',
+  unlock: 'M6 11h12v9H6zM8 11V7a4 4 0 0 1 7-2.6',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
+  plus: 'M12 5v14M5 12h14',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  'copy-case': 'M9 9h11v11H9zM5 15H4V4h11v1M14 12v5M11.5 14.5h5',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  play: 'M7 4l12 8-12 8z',
+  'check-all': 'M2 12l5 5L17 6M12 15l2 2L22 6',
 };
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {

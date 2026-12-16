@@ -1,13 +1,11 @@
 import {
-  MAX_CASES_PER_RUN,
   type AiAssistResponse,
   type AiContextPreviewResponse,
   type AiStatusResponse,
   type ApiCollection,
   type ApiRequest,
   type Assertion,
-  type GenerateTestsRequest,
-  type GenerateTestsResponse,
+  type HttpMethod,
   type TestCategory,
   type ApiOperation,
   type CollectionSummary,
@@ -15,15 +13,18 @@ import {
   type EnvironmentSummary,
   type ExecuteRequest,
   type ExecutionResult,
-  type ExportPlaywrightRequest,
   type ExportPlaywrightResponse,
+  type ExportStoredRequest,
   type ImportResponse,
-  type RunTestsRequest,
   type TestCase,
+  type RunListResponse,
   type TestRunDetail,
   type TestRunResult,
 } from '@studio/contracts';
 import type { ClientError } from '../api/studio-client.js';
+import { pruneIds, selectIds, deselectIds } from './selection.js';
+import { authReducer, initialAuthState, type AuthAction, type AuthState } from './auth-state.js';
+import { initialSuiteState, suiteReducer, toRefs, type SuiteAction, type SuiteState } from './suite-state.js';
 
 export type ImportMode = 'swagger-ui-url' | 'spec-url' | 'file';
 
@@ -48,12 +49,6 @@ export type ExecutionState =
   | { kind: 'result'; result: ExecutionResult }
   | { kind: 'error'; error: ClientError };
 
-export type DesignState =
-  | { kind: 'idle' }
-  | { kind: 'loading' }
-  | { kind: 'result'; response: GenerateTestsResponse }
-  | { kind: 'error'; error: ClientError };
-
 export type RunState =
   | { kind: 'idle' }
   | { kind: 'loading' }
@@ -65,6 +60,14 @@ export type ExportState =
   | { kind: 'loading' }
   | { kind: 'result'; response: ExportPlaywrightResponse }
   | { kind: 'error'; error: ClientError };
+
+export type RunsState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'ok'; response: RunListResponse }
+  | { kind: 'error'; error: ClientError };
+
+export type ReportGroupBy = 'none' | 'operation' | 'method' | 'tag' | 'category' | 'origin';
 
 export type AiStatusState = { kind: 'loading' } | { kind: 'ok'; status: AiStatusResponse } | { kind: 'error'; error: ClientError };
 
@@ -86,8 +89,8 @@ export interface AiState {
   assist: AiAssistState;
   /** Which result "What is sent" shows: the one that finished last, so it never shows a stale context. */
   contextFrom: 'preview' | 'assist';
-  /** Proposals the user accepted: selectable like design cases, but never reviewed until "Mark reviewed". */
-  acceptedProposals: TestCase[];
+  /** Proposals already added to the stored suite as review-required cases. */
+  adoptedProposalIds: string[];
 }
 
 export const ALL_TEST_CATEGORIES: readonly TestCategory[] = ['positive', 'negative', 'boundary', 'pairwise'];
@@ -95,7 +98,7 @@ export const ALL_TEST_CATEGORIES: readonly TestCategory[] = ['positive', 'negati
 export type StudioView = 'overview' | 'collections' | 'client' | 'designer' | 'runner' | 'reports' | 'export' | 'ai' | 'security';
 export type RequestTab = 'path' | 'query' | 'headers' | 'auth' | 'body';
 export type ResponseTab = 'pretty' | 'raw' | 'headers';
-export type ResultFilter = 'all' | 'passed' | 'failed' | 'error' | 'skipped';
+export type ResultFilter = 'all' | 'passed' | 'failed' | 'error' | 'skipped' | 'blocked';
 
 /** Lives in the reducer because switching views unmounts the components. `requestTab` undefined means "auto". */
 export interface StudioUi {
@@ -103,12 +106,22 @@ export interface StudioUi {
   requestTab?: RequestTab;
   responseTab: ResponseTab;
   resultFilter: ResultFilter;
+  reportGroupBy: ReportGroupBy;
+}
+
+export interface OperationSelection {
+  collectionId: string | undefined;
+  ids: string[];
+  pruned: number;
 }
 
 export interface StudioState {
   ui: StudioUi;
   environments: EnvironmentSummary[];
   credentials: CredentialRefSummary[];
+  auth: AuthState;
+  /** The environment the designer, runner and auth indicators use; set from the defaults, then by the user. */
+  workEnvironmentId: string;
   collections: CollectionSummary[];
   activeCollection?: ApiCollection;
   selectedOperationId?: string;
@@ -118,20 +131,21 @@ export interface StudioState {
   importStatus: ImportStatus;
   execution: ExecutionState;
   filter: string;
+  /** Operations ticked for bulk actions; independent of the active operation, scoped to one collection. */
+  operationSelection: OperationSelection;
+  /** Methods the Explorer is narrowed to; empty means all. */
+  methodFilter: HttpMethod[];
   /** Token of the import or collection-open in flight; results carrying another token are stale and dropped. */
   loadToken: number;
   /** Token of the execution in flight; 0 when none (selection changes invalidate it). */
   executeToken: number;
-  designCategories: TestCategory[];
-  design: DesignState;
-  /** Token of the test generation in flight; 0 when none (selection changes invalidate it). */
-  designToken: number;
-  /** Ids of the generated cases the user ticked; always empty right after a generate (nothing is auto-selected). */
-  selectedCaseIds: string[];
-  /** Ids of `requiresReview` cases the user accepted with "Mark reviewed". */
-  reviewedCaseIds: string[];
-  includeIntentionalFailure: boolean;
+  /** Stored test cases of the open collection and their backend-derived eligibility. */
+  suite: SuiteState;
+  /** The CH-07 demo (legacy inline run, no stored cases). */
+  legacyDemo: { includeIntentionalFailure: boolean };
   run: RunState;
+  /** Stored run history of the server (in memory there). */
+  runs: RunsState;
   /** Token of the run in flight; 0 when none. */
   runToken: number;
   /** The Playwright export of the current selection; stale, so reset, as soon as the selection changes. */
@@ -144,28 +158,29 @@ export interface StudioState {
 }
 
 export const initialStudioState: StudioState = {
-  ui: { view: 'overview', responseTab: 'pretty', resultFilter: 'all' },
+  ui: { view: 'overview', responseTab: 'pretty', resultFilter: 'all', reportGroupBy: 'none' },
   environments: [],
   credentials: [],
+  auth: initialAuthState,
+  workEnvironmentId: '',
   collections: [],
   importMode: 'swagger-ui-url',
   importUrl: '',
   importStatus: { kind: 'idle' },
   execution: { kind: 'idle' },
   filter: '',
+  operationSelection: { collectionId: undefined, ids: [], pruned: 0 },
+  methodFilter: [],
   loadToken: 0,
   executeToken: 0,
-  designCategories: [...ALL_TEST_CATEGORIES],
-  design: { kind: 'idle' },
-  designToken: 0,
-  selectedCaseIds: [],
-  reviewedCaseIds: [],
-  includeIntentionalFailure: false,
+  suite: initialSuiteState,
+  legacyDemo: { includeIntentionalFailure: false },
   run: { kind: 'idle' },
+  runs: { kind: 'idle' },
   runToken: 0,
   exportState: { kind: 'idle' },
   exportToken: 0,
-  ai: { status: { kind: 'loading' }, preview: { kind: 'idle' }, assist: { kind: 'idle' }, contextFrom: 'preview', acceptedProposals: [] },
+  ai: { status: { kind: 'loading' }, preview: { kind: 'idle' }, assist: { kind: 'idle' }, contextFrom: 'preview', adoptedProposalIds: [] },
   aiToken: 0,
 };
 
@@ -188,15 +203,12 @@ export type StudioAction =
   | { type: 'draft-changed'; patch: Partial<RequestDraft> }
   | { type: 'param-changed'; location: 'pathParams' | 'queryParams' | 'headers'; name: string; value: string }
   | { type: 'filter-changed'; filter: string }
+  | { type: 'operations-toggled'; ids: string[]; selected: boolean }
+  | { type: 'operation-selection-cleared' }
+  | { type: 'method-filter-toggled'; method: HttpMethod }
   | { type: 'execute-started'; token: number }
   | { type: 'execute-succeeded'; token: number; result: ExecutionResult }
   | { type: 'execute-failed'; token: number; error: ClientError }
-  | { type: 'design-category-toggled'; category: TestCategory }
-  | { type: 'design-started'; token: number }
-  | { type: 'design-succeeded'; token: number; response: GenerateTestsResponse }
-  | { type: 'design-failed'; token: number; error: ClientError }
-  | { type: 'case-toggled'; caseId: string }
-  | { type: 'case-reviewed'; caseId: string }
   | { type: 'intentional-failure-toggled' }
   | { type: 'run-started'; token: number }
   | { type: 'run-succeeded'; token: number; run: TestRunDetail }
@@ -212,7 +224,14 @@ export type StudioAction =
   | { type: 'ai-assist-started'; token: number }
   | { type: 'ai-assist-succeeded'; token: number; response: AiAssistResponse }
   | { type: 'ai-assist-failed'; token: number; error: ClientError }
-  | { type: 'ai-proposal-accepted'; caseId: string };
+  | { type: 'ai-proposal-adopted'; proposalId: string }
+  | { type: 'runs-loaded'; response: RunListResponse }
+  | { type: 'runs-failed'; error: ClientError }
+  | { type: 'report-group-changed'; groupBy: ReportGroupBy }
+  | { type: 'history-run-opened'; run: TestRunDetail }
+  | { type: 'work-environment-changed'; environmentId: string }
+  | AuthAction
+  | SuiteAction;
 
 const enabledEnvironments = (environments: readonly EnvironmentSummary[]): EnvironmentSummary[] =>
   environments.filter((e) => e.status === 'enabled');
@@ -286,7 +305,7 @@ const compact = (bag: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(bag).filter(([, v]) => v.trim() !== ''));
 
 /** Drops empty values. The body must already be valid JSON (see bodyJsonError). */
-export function toExecuteRequest(draft: RequestDraft, collectionId: string, operationId: string): ExecuteRequest {
+export function toExecuteRequest(draft: RequestDraft, collectionId: string, operationId: string, options: { confirmStateChange?: boolean } = {}): ExecuteRequest {
   return {
     collectionId,
     operationId,
@@ -296,50 +315,8 @@ export function toExecuteRequest(draft: RequestDraft, collectionId: string, oper
     headers: compact(draft.headers),
     ...(draft.body.trim() === '' ? {} : { body: JSON.parse(draft.body) as unknown }),
     ...(draft.credentialRef === '' ? {} : { credentialRef: draft.credentialRef }),
+    ...(options.confirmStateChange === true ? { confirmStateChange: true } : {}),
   };
-}
-
-/** Undefined until a collection, an operation, an environment and at least one category are chosen. */
-export function toGenerateRequest(state: StudioState): GenerateTestsRequest | undefined {
-  const environmentId = state.draft?.environmentId ?? '';
-  if (state.activeCollection === undefined || state.selectedOperationId === undefined || environmentId === '' || state.designCategories.length === 0) {
-    return undefined;
-  }
-  return { collectionId: state.activeCollection.id, operationId: state.selectedOperationId, environmentId, categories: state.designCategories };
-}
-
-/** A case the server will actually send: it needs no review, or the user marked it reviewed. */
-const isReady = (c: { id: string; requiresReview: boolean }, reviewedCaseIds: readonly string[]): boolean => !c.requiresReview || reviewedCaseIds.includes(c.id);
-
-/** The design result's cases, then the accepted AI proposals: everything the user can tick, review and run. */
-export function selectableCases(state: StudioState): TestCase[] {
-  return [...(state.design.kind === 'result' ? state.design.response.cases : []), ...state.ai.acceptedProposals];
-}
-
-/** Collection and environment the selected cases belong to: the design result's, else the active selection's. */
-function runScope(state: StudioState): { collectionId: string; environmentId: string } | undefined {
-  if (state.design.kind === 'result') return { collectionId: state.design.response.collectionId, environmentId: state.design.response.environmentId };
-  const environmentId = state.draft?.environmentId ?? '';
-  return state.activeCollection === undefined || environmentId === '' ? undefined : { collectionId: state.activeCollection.id, environmentId };
-}
-
-/** Undefined unless at least one selectable case is selected and the run limit holds. */
-export function toRunRequest(state: StudioState): RunTestsRequest | undefined {
-  const scope = runScope(state);
-  const cases = selectableCases(state).filter((c) => state.selectedCaseIds.includes(c.id));
-  if (scope === undefined || cases.length === 0 || state.selectedCaseIds.length + (state.includeIntentionalFailure ? 1 : 0) > MAX_CASES_PER_RUN) return undefined;
-  return {
-    ...scope,
-    cases: cases.map((c) => ({ ...c, reviewed: state.reviewedCaseIds.includes(c.id) })),
-    includeIntentionalFailure: state.includeIntentionalFailure,
-  };
-}
-
-/** The run request, but only when at least one selected case is ready: an export of nothing but skipped cases is not offered. */
-export function toExportRequest(state: StudioState): ExportPlaywrightRequest | undefined {
-  const request = toRunRequest(state);
-  if (request === undefined || !request.cases.some((c) => isReady(c, state.reviewedCaseIds))) return undefined;
-  return request;
 }
 
 /** `2/3 (66.7%)`, or an explicit n/a when there is no executed verdict to divide by. */
@@ -382,23 +359,40 @@ export function groupOperations(collection: ApiCollection, filter: string): { ta
   return [...groups].map(([tag, operations]) => ({ tag, operations }));
 }
 
+/** Text filter plus method filter, in collection order. */
+export function visibleOperations(state: StudioState): ApiOperation[] {
+  if (state.activeCollection === undefined) return [];
+  const shown = new Set(groupOperations(state.activeCollection, state.filter).flatMap((g) => g.operations.map((o) => o.id)));
+  return state.activeCollection.operations.filter((o) => shown.has(o.id) && (state.methodFilter.length === 0 || state.methodFilter.includes(o.method)));
+}
+
+/** Every operation id of the open collection, regardless of filters. */
+export function operationScopeIds(state: StudioState): string[] {
+  return state.activeCollection?.operations.map((o) => o.id) ?? [];
+}
+
+/** Same collection: drop ids that no longer exist and count them. Another collection: start empty. */
+function reconcileSelection(prev: OperationSelection, collection: ApiCollection): OperationSelection {
+  if (prev.collectionId !== collection.id) return { collectionId: collection.id, ids: [], pruned: 0 };
+  const { kept, pruned } = pruneIds(prev.ids, new Set(collection.operations.map((o) => o.id)));
+  return { collectionId: collection.id, ids: kept, pruned };
+}
+
 export function selectedOperation(state: StudioState): ApiOperation | undefined {
   return state.activeCollection?.operations.find((o) => o.id === state.selectedOperationId);
 }
 
-/** Selection, review and demo flag belong to one design result and go with it. */
+/** The export and the CH-07 demo flag belong to one selection and go with it. */
 const noExport = (): Pick<StudioState, 'exportState' | 'exportToken'> => ({ exportState: { kind: 'idle' }, exportToken: 0 });
-const noCaseSelection = (state: StudioState): Pick<StudioState, 'selectedCaseIds' | 'reviewedCaseIds' | 'includeIntentionalFailure' | 'exportState' | 'exportToken' | 'ai'> => ({
-  selectedCaseIds: [],
-  reviewedCaseIds: [],
-  includeIntentionalFailure: false,
+const noCaseSelection = (state: StudioState): Pick<StudioState, 'legacyDemo' | 'exportState' | 'exportToken' | 'ai'> => ({
+  legacyDemo: { includeIntentionalFailure: false },
   ...noExport(),
-  ai: { ...state.ai, acceptedProposals: [] },
+  ai: { ...state.ai, adoptedProposalIds: [] },
 });
 
 /** A preview or assist belongs to the operation and environment it was requested for; the mode status does not. */
 const noAiResults = (state: StudioState): Pick<StudioState, 'ai' | 'aiToken'> => ({
-  ai: { status: state.ai.status, preview: { kind: 'idle' }, assist: { kind: 'idle' }, contextFrom: 'preview', acceptedProposals: [] },
+  ai: { status: state.ai.status, preview: { kind: 'idle' }, assist: { kind: 'idle' }, contextFrom: 'preview', adoptedProposalIds: [] },
   aiToken: 0,
 });
 
@@ -409,7 +403,7 @@ function withoutSelection(state: StudioState): StudioState {
   return next;
 }
 
-export function studioReducer(state: StudioState, action: StudioAction): StudioState {
+function baseReducer(state: StudioState, action: StudioAction): StudioState {
   switch (action.type) {
     case 'view-changed':
       return { ...state, ui: { ...state.ui, view: action.view } };
@@ -419,8 +413,16 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       return { ...state, ui: { ...state.ui, responseTab: action.tab } };
     case 'result-filter-changed':
       return { ...state, ui: { ...state.ui, resultFilter: action.filter } };
-    case 'environments-loaded':
-      return { ...state, environments: action.environments };
+    case 'environments-loaded': {
+      const stillEnabled = action.environments.some((e) => e.id === state.workEnvironmentId && e.status === 'enabled');
+      const fallback = action.environments.find((e) => e.status === 'enabled' && e.mode === 'offline') ?? action.environments.find((e) => e.status === 'enabled');
+      const workEnvironmentId =
+        state.activeCollection !== undefined ? defaultEnvironmentId(state.activeCollection, action.environments) : stillEnabled ? state.workEnvironmentId : (fallback?.id ?? '');
+      return { ...state, environments: action.environments, workEnvironmentId };
+    }
+    case 'work-environment-changed':
+      // The scope reset clears the selections; anything computed for the previous environment (the export) goes.
+      return { ...state, ...noExport(), workEnvironmentId: action.environmentId };
     case 'credentials-loaded':
       return { ...state, credentials: action.credentials };
     case 'collections-loaded':
@@ -449,11 +451,10 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         ...noCaseSelection(state),
         ...noAiResults(state),
         executeToken: 0,
-        design: { kind: 'idle' },
-        designToken: 0,
         run: { kind: 'idle' },
         runToken: 0,
         activeCollection: collection,
+        operationSelection: reconcileSelection(state.operationSelection, collection),
         collections: [
           ...state.collections.filter((c) => c.id !== collection.id),
           {
@@ -467,6 +468,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         ],
         execution: { kind: 'idle' },
         filter: '',
+        methodFilter: [],
         importStatus: {
           kind: 'ok',
           title: collection.title,
@@ -487,13 +489,13 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         ...noCaseSelection(state),
         ...noAiResults(state),
         executeToken: 0,
-        design: { kind: 'idle' },
-        designToken: 0,
         run: { kind: 'idle' },
         runToken: 0,
         activeCollection: action.collection,
+        operationSelection: reconcileSelection(state.operationSelection, action.collection),
         execution: { kind: 'idle' },
         filter: '',
+        methodFilter: [],
         importStatus: state.importStatus.kind === 'error' ? { kind: 'idle' } : state.importStatus,
       };
     }
@@ -509,8 +511,6 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         draft: draftFromOperation(op, defaultEnvironmentId(state.activeCollection, state.environments)),
         execution: { kind: 'idle' },
         executeToken: 0,
-        design: { kind: 'idle' },
-        designToken: 0,
         ...noCaseSelection(state),
         ...noAiResults(state),
       };
@@ -518,9 +518,8 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
     case 'draft-changed': {
       if (state.draft === undefined) return state;
       const next = { ...state, draft: { ...state.draft, ...action.patch } };
-      // A design result names the environment it was generated for, and an in-flight one must not land after a switch.
       const environmentChanged = action.patch.environmentId !== undefined && action.patch.environmentId !== state.draft.environmentId;
-      return environmentChanged ? { ...next, design: { kind: 'idle' }, designToken: 0, ...noCaseSelection(state), ...noAiResults(state) } : next;
+      return environmentChanged ? { ...next, ...noCaseSelection(state), ...noAiResults(state) } : next;
     }
     case 'param-changed':
       return state.draft === undefined
@@ -528,38 +527,34 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         : { ...state, draft: { ...state.draft, [action.location]: { ...state.draft[action.location], [action.name]: action.value } } };
     case 'filter-changed':
       return { ...state, filter: action.filter };
+    case 'operations-toggled': {
+      const valid = new Set(operationScopeIds(state));
+      const ids = action.ids.filter((id) => valid.has(id));
+      const current = state.operationSelection.ids;
+      return {
+        ...state,
+        operationSelection: {
+          collectionId: state.activeCollection?.id,
+          ids: action.selected ? selectIds(current, ids) : deselectIds(current, ids),
+          pruned: 0,
+        },
+      };
+    }
+    case 'operation-selection-cleared':
+      return { ...state, operationSelection: { ...state.operationSelection, ids: [], pruned: 0 } };
+    case 'method-filter-toggled':
+      return {
+        ...state,
+        methodFilter: state.methodFilter.includes(action.method) ? state.methodFilter.filter((m) => m !== action.method) : [...state.methodFilter, action.method],
+      };
     case 'execute-started':
       return { ...state, ui: { ...state.ui, responseTab: 'pretty' }, executeToken: action.token, execution: { kind: 'loading' } };
     case 'execute-succeeded':
       return action.token !== state.executeToken ? state : { ...state, execution: { kind: 'result', result: action.result } };
     case 'execute-failed':
       return action.token !== state.executeToken ? state : { ...state, execution: { kind: 'error', error: action.error } };
-    case 'design-category-toggled':
-      return {
-        ...state,
-        design: { kind: 'idle' },
-        designToken: 0,
-        ...noCaseSelection(state),
-        designCategories: ALL_TEST_CATEGORIES.filter((c) => (c === action.category ? !state.designCategories.includes(c) : state.designCategories.includes(c))),
-      };
-    case 'design-started':
-      return { ...state, ...noExport(), designToken: action.token, design: { kind: 'loading' } };
-    case 'design-succeeded':
-      return action.token !== state.designToken ? state : { ...state, ...noCaseSelection(state), design: { kind: 'result', response: action.response } };
-    case 'design-failed':
-      return action.token !== state.designToken ? state : { ...state, design: { kind: 'error', error: action.error } };
-    case 'case-toggled': {
-      if (!selectableCases(state).some((c) => c.id === action.caseId)) return state;
-      const selected = state.selectedCaseIds.includes(action.caseId);
-      return { ...state, ...noExport(), selectedCaseIds: selected ? state.selectedCaseIds.filter((id) => id !== action.caseId) : [...state.selectedCaseIds, action.caseId] };
-    }
-    case 'case-reviewed': {
-      const found = selectableCases(state).find((c) => c.id === action.caseId);
-      if (found === undefined || !found.requiresReview || state.reviewedCaseIds.includes(action.caseId)) return state;
-      return { ...state, ...noExport(), reviewedCaseIds: [...state.reviewedCaseIds, action.caseId] };
-    }
     case 'intentional-failure-toggled':
-      return { ...state, ...noExport(), includeIntentionalFailure: !state.includeIntentionalFailure };
+      return { ...state, ...noExport(), legacyDemo: { includeIntentionalFailure: !state.legacyDemo.includeIntentionalFailure } };
     case 'run-started':
       return { ...state, ui: { ...state.ui, resultFilter: 'all' }, runToken: action.token, run: { kind: 'loading' } };
     case 'run-succeeded':
@@ -589,17 +584,70 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       return action.token !== state.aiToken ? state : { ...state, ai: { ...state.ai, contextFrom: 'assist', assist: { kind: 'result', result: action.response } } };
     case 'ai-assist-failed':
       return action.token !== state.aiToken ? state : { ...state, ai: { ...state.ai, assist: { kind: 'error', error: action.error } } };
-    case 'ai-proposal-accepted': {
-      const proposal = state.ai.assist.kind === 'result' ? state.ai.assist.result.proposedTests.find((p) => p.id === action.caseId) : undefined;
-      if (proposal === undefined || state.ai.acceptedProposals.some((p) => p.id === proposal.id)) return state;
-      return {
-        ...state,
-        ...noExport(),
-        ai: { ...state.ai, acceptedProposals: [...state.ai.acceptedProposals, proposal] },
-        selectedCaseIds: state.selectedCaseIds.includes(proposal.id) ? state.selectedCaseIds : [...state.selectedCaseIds, proposal.id],
-      };
+    case 'auth-profiles-loaded':
+    case 'auth-profile-selected':
+    case 'auth-action-started':
+    case 'auth-status-updated':
+    case 'auth-action-failed':
+    case 'operation-auth-started':
+    case 'operation-auth-loaded':
+    case 'operation-auth-failed':
+      return { ...state, auth: authReducer(state.auth, action) };
+    case 'cases-load-started':
+    case 'cases-loaded':
+    case 'cases-load-failed':
+    case 'eligibility-started':
+    case 'eligibility-loaded':
+    case 'eligibility-failed':
+    case 'case-filter-changed':
+    case 'cases-toggled':
+    case 'case-selection-cleared':
+    case 'operation-group-collapsed':
+    case 'suite-notice':
+    case 'case-form-opened':
+    case 'case-form-changed':
+    case 'case-form-validated':
+    case 'case-form-save-started':
+    case 'case-form-save-failed':
+    case 'case-form-closed':
+    case 'generation-dialog-toggled':
+    case 'generation-form-changed':
+    case 'generation-started':
+    case 'generation-succeeded':
+    case 'generation-failed':
+    case 'preflight-started':
+    case 'preflight-loaded':
+    case 'preflight-failed':
+    case 'state-change-confirmed':
+    case 'state-change-confirm-all':
+    case 'preflight-closed':
+    case 'batch-advanced':
+      return { ...state, suite: suiteReducer(state.suite, action) };
+    case 'ai-proposal-adopted': {
+      const known = state.ai.assist.kind === 'result' && state.ai.assist.result.proposedTests.some((p) => p.id === action.proposalId);
+      if (!known || state.ai.adoptedProposalIds.includes(action.proposalId)) return state;
+      return { ...state, ai: { ...state.ai, adoptedProposalIds: [...state.ai.adoptedProposalIds, action.proposalId] } };
     }
+    case 'runs-loaded':
+      return { ...state, runs: { kind: 'ok', response: action.response } };
+    case 'runs-failed':
+      return { ...state, runs: { kind: 'error', error: action.error } };
+    case 'report-group-changed':
+      return { ...state, ui: { ...state.ui, reportGroupBy: action.groupBy } };
+    case 'history-run-opened':
+      // A stored snapshot replaces the shown run; a run still in flight is dropped by its token.
+      return { ...state, ui: { ...state.ui, resultFilter: 'all' }, runToken: 0, run: { kind: 'result', run: action.run } };
   }
+}
+
+/** The suite is scoped to (collection, work environment): a change of either drops the loaded cases and the selection, and App reloads. */
+export function studioReducer(state: StudioState, action: StudioAction): StudioState {
+  const next = baseReducer(state, action);
+  const scopeChanged = next.activeCollection?.id !== state.activeCollection?.id || next.workEnvironmentId !== state.workEnvironmentId;
+  const scoped = scopeChanged ? { ...next, suite: initialSuiteState } : next;
+  const sameSelection = scoped.suite.selectedCaseIds.length === state.suite.selectedCaseIds.length && scoped.suite.selectedCaseIds.every((id, i) => id === state.suite.selectedCaseIds[i]);
+  // The export belongs to one selection of stored cases: a different selection makes it stale.
+  return sameSelection ? scoped : { ...scoped, ...noExport() };
 }
 
 /** The first non-empty request section, in the order a user fills them. */
@@ -612,8 +660,19 @@ export function defaultRequestTab(op: ApiOperation): RequestTab {
   return op.requiresAuth ? 'auth' : 'path';
 }
 
+/** `skipped` keeps including blocked results, as the contract counts them; `blocked` is the subset. */
 export function filterResults(results: readonly TestRunResult[], filter: ResultFilter): TestRunResult[] {
+  if (filter === 'blocked') return results.filter((r) => r.skipReason === 'blocked');
   return results.filter((r) => filter === 'all' || r.verdict === filter);
+}
+
+export const MAX_EXPORT_CASES = 20;
+
+/** The selected stored cases as `{id, revision}` refs; undefined without a collection, an environment or a selection. */
+export function toStoredExportRequest(state: StudioState): ExportStoredRequest | undefined {
+  const refs = toRefs(state.suite, state.suite.selectedCaseIds);
+  if (state.activeCollection === undefined || state.workEnvironmentId === '' || refs.length === 0) return undefined;
+  return { collectionId: state.activeCollection.id, environmentId: state.workEnvironmentId, refs };
 }
 
 /** Non-skipped results of a category. Undefined when there is no run, or the run never touched `operationId`. */
@@ -633,6 +692,11 @@ export function caseTitle(tc: TestCase): string {
   const first = tc.rationale.trim().split(/;|[.!?](?:\s|$)/)[0]?.trim() ?? '';
   if (first === '') return `${CATEGORY_LABEL[tc.category]} case`;
   return first.length <= MAX_TITLE ? first : `${first.slice(0, MAX_TITLE - 1)}…`;
+}
+
+/** The environment generation, preflight and runs use; it follows the collection's default, not the Request Builder's draft. */
+export function workEnvironment(state: StudioState): EnvironmentSummary | undefined {
+  return state.environments.find((e) => e.id === state.workEnvironmentId);
 }
 
 export function activeEnvironment(state: StudioState): EnvironmentSummary | undefined {

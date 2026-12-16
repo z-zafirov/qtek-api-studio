@@ -93,14 +93,15 @@ describe('AiPanel', () => {
     expect(html).toContain('ai_0123456789abcdef');
     expect(html).toContain('status 200');
     expect(html).toContain('Needs review');
-    expect(html).toMatch(/<button type="button">Accept<\/button>/);
+    expect(html).toMatch(/<button type="button">Add as test case \(review required\)<\/button>/);
     expect(html).toContain('Rejected proposals');
     expect(html).toContain('Proposals may not set headers');
   });
-  it('an accepted proposal shows a disabled Accepted button', () => {
+  it('Accept says review required and shows Added for adopted ids', () => {
     const html = render({ assist: assistResult(), acceptedIds: ['ai_0123456789abcdef'] });
-    expect(html).toMatch(/<button type="button" disabled="">Accepted<\/button>/);
-    expect(html).not.toMatch(/<button type="button">Accept<\/button>/);
+    expect(html).toMatch(/<button type="button" disabled="">Added<\/button>/);
+    expect(html).not.toContain('Add as test case (review required)');
+    expect(render({ assist: assistResult() })).toContain('Add as test case (review required)');
   });
   it('shows the error envelope message for AI_DISABLED, AI_UNAVAILABLE and AI_OUTPUT_INVALID', () => {
     for (const code of ['AI_DISABLED', 'AI_UNAVAILABLE', 'AI_OUTPUT_INVALID']) {
