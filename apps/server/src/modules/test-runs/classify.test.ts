@@ -2,7 +2,7 @@ import type { ApiOperation, ExecutionResult, TestCase } from '@studio/contracts'
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../../http/errors.js';
 import { classifyCase, type CaseOutcome } from './classify.js';
-import type { PreparedCase } from './prepare.js';
+import type { RunnableCase } from './stored.js';
 
 const operation: ApiOperation = {
   id: 'listStations',
@@ -27,7 +27,7 @@ const testCase = (over: Partial<TestCase> = {}): TestCase => ({
   rationale: 'r',
   ...over,
 });
-const item = (over: Partial<PreparedCase> = {}): PreparedCase => ({ testCase: testCase(), reviewed: false, intentionalFailure: false, operation, ...over });
+const item = (over: Partial<RunnableCase> = {}): RunnableCase => ({ testCase: testCase(), reviewed: false, intentionalFailure: false, operation, ...over });
 
 const resolved = { method: 'GET' as const, pathTemplate: '/stations', url: 'http://127.0.0.1:4010/stations', environmentId: 'env', pathParams: {}, queryParams: {}, headers: {} };
 const response = (over: Partial<Extract<ExecutionResult, { outcome: 'response' }>> = {}): ExecutionResult => ({
@@ -148,3 +148,46 @@ describe('classifyCase', () => {
     expect(JSON.stringify(out)).not.toContain(canary);
   });
 });
+
+describe('classifyCase: blocked', () => {
+  const snapshot = {
+    ref: { id: 'tcr_0123456789abcdef', revision: 2 },
+    name: 'n',
+    origin: 'manual' as const,
+    category: 'positive' as const,
+    operationId: 'listStations',
+    method: 'GET' as const,
+    path: '/stations',
+    reviewStatus: 'approved' as const,
+    authIntent: 'none' as const,
+    credentialRef: null,
+    request: { pathParams: {}, queryParams: {}, headers: {} },
+    assertions: [],
+    capturedAt: '2026-12-16T10:00:00.000Z',
+  };
+  it('blocked outcome -> skipped/blocked with reasons', () => {
+    const r = classifyCase(item({ snapshot }), { kind: 'blocked', reasons: [{ reason: 'not-approved', message: 'The case has not been approved' }, { reason: 'no-assertions', message: 'none' }] }, 5);
+    expect(r).toMatchObject({
+      verdict: 'skipped',
+      skipReason: 'blocked',
+      message: 'Blocked: The case has not been approved',
+      durationMs: 0,
+      assertionResults: [],
+      caseRef: { id: 'tcr_0123456789abcdef', revision: 2 },
+      origin: 'manual',
+      stateChanging: false,
+    });
+    expect(r.blockReasons?.map((b) => b.reason)).toEqual(['not-approved', 'no-assertions']);
+  });
+  it('AppError with reason -> blocked, keeps errorCode', () => {
+    const r = classifyCase(item(), { kind: 'refused', error: new AppError(401, 'CREDENTIAL_UNAVAILABLE', 'Credential expired', undefined, 'credential-expired') }, 5);
+    expect(r).toMatchObject({ verdict: 'skipped', skipReason: 'blocked', errorCode: 'CREDENTIAL_UNAVAILABLE', durationMs: 0, origin: 'legacy' });
+    expect(r.blockReasons).toEqual([{ reason: 'credential-expired', message: 'Credential expired' }]);
+  });
+  it('AppError without reason stays an error row', () => {
+    const r = classifyCase(item(), { kind: 'refused', error: new AppError(400, 'VALIDATION_FAILED', 'bad') }, 5);
+    expect(r).toMatchObject({ verdict: 'error', errorCode: 'VALIDATION_FAILED' });
+    expect(r.skipReason).toBeUndefined();
+  });
+});
+

@@ -2,6 +2,7 @@ import {
   BulkGenerateTestsResponseSchema,
   GenerateTestsAnyRequestSchema,
   GenerateTestsResponseSchema,
+  type StoredTestCase,
   type TargetConfig,
 } from '@studio/contracts';
 import { Router } from 'express';
@@ -17,6 +18,7 @@ export function createTestDesignRouter(deps: {
   registry: readonly TargetConfig[];
   syntheticPairwise: SyntheticPairwiseFixture;
   testCases: TestCaseService;
+  isCurrentlyEligible?: (c: StoredTestCase) => boolean;
   /** Milliseconds; the bulk time budget only. */
   clock: () => number;
   now?: () => Date;
@@ -39,6 +41,7 @@ export function createTestDesignRouter(deps: {
         registry: deps.registry,
         syntheticPairwise: deps.syntheticPairwise,
         testCases: deps.testCases,
+        ...(deps.isCurrentlyEligible === undefined ? {} : { isCurrentlyEligible: deps.isCurrentlyEligible }),
         clock: deps.clock,
         ...(deps.now === undefined ? {} : { now: deps.now }),
       });

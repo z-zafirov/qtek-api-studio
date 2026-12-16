@@ -2,24 +2,41 @@ import {
   ExportPlaywrightResponseSchema,
   type ApiCollection,
   type ApprovedEnvironment,
-  type ExportPlaywrightRequest,
+  type ApiOperation,
+  type ExportPlaywrightAnyRequest,
+  type ExportStoredRequest,
+  type StoredTestCase,
+  type TestCaseRef,
   type ExportPlaywrightResponse,
   type ExportSetup,
   type TargetConfig,
 } from '@studio/contracts';
+import { AppError } from '../../http/errors.js';
+import type { TestCaseService } from '../test-cases/service.js';
+import { checkOperationAuth, type OperationAuthDeps } from '../security/operation-auth.js';
 import { prepareRun, type ProposalLookup } from '../test-runs/prepare.js';
+import { snapshotToPrepared, toRunSnapshot } from '../test-runs/stored.js';
 import type { SyntheticPairwiseFixture } from '../test-design/synthetic-fixture.js';
-import { planCases } from './plan.js';
+import { planCases, type CasePlan, type ExportItem, type ExportRun } from './plan.js';
 import { renderSuite } from './render.js';
 import { safeFilename, safeTitle } from './serialize.js';
 
+/** The same policy and auth manager a run uses, so the export blocks exactly what a run would. */
+export type ExportAuthDeps = OperationAuthDeps;
+
+export type StoredExportSource = Pick<TestCaseService, 'getRevision' | 'get'>;
+
 export interface ExportInput {
-  request: ExportPlaywrightRequest;
+  request: ExportPlaywrightAnyRequest;
   collection: ApiCollection | undefined;
   registry: readonly TargetConfig[];
   syntheticPairwise: SyntheticPairwiseFixture;
   /** Server-issued AI proposals; a reviewed one exports, an unreviewed one becomes `test.skip` (D-30 (2)). */
   proposals?: ProposalLookup;
+  /** Stored `{id, revision}` refs are read from here; a stored request without it is refused. */
+  stored?: { refs: TestCaseRef[]; testCases: StoredExportSource };
+  /** Required for a stored export. */
+  authz?: ExportAuthDeps;
 }
 
 const MAX_WARNINGS = 100;
@@ -67,28 +84,38 @@ function buildSetup(environmentId: string, filename: string, approved: ApprovedE
   };
 }
 
-/**
- * Pure and deterministic. Reuses `prepareRun`, so only cases the server generated can be exported and every refusal
- * (404, 400, 403) is the one a run would give. Nothing is executed or stored, and no credential value is ever read.
- */
-export function exportPlaywright(input: ExportInput): ExportPlaywrightResponse {
-  const prepared = prepareRun(input);
-  const { cases, warnings } = planCases(prepared, input.registry);
-  const approved = approvedEnvironments(input.registry);
-  const filename = safeFilename(prepared.environment.id, prepared.collection.id);
+/** Stands in for an operation that is gone, so a blocked row still has a method and path. */
+const missingOperation = (id: string): ApiOperation => ({
+  id,
+  method: 'GET',
+  path: '',
+  tags: [],
+  deprecated: false,
+  security: [],
+  requiresAuth: false,
+  securitySource: 'none',
+  authOptional: false,
+  parameters: [],
+  responses: {},
+});
+
+function renderResponse(run: ExportRun, cases: CasePlan[], warnings: string[], registry: readonly TargetConfig[]): ExportPlaywrightResponse {
+  const approved = approvedEnvironments(registry);
+  const filename = safeFilename(run.environment.id, run.collection.id);
+  const credentialRefs = [...new Set(cases.flatMap((c) => (c.credentialRef === undefined || c.credentialRef === null ? [] : [c.credentialRef])))].sort();
   const source = renderSuite({
-    header: { environmentId: prepared.environment.id, verification: prepared.environment.verification },
+    header: { environmentId: run.environment.id, verification: run.environment.verification, ...(credentialRefs.length === 0 ? {} : { credentialRefs }) },
     runtime: {
       approved: Object.fromEntries(approved.map(({ id, ...rest }) => [id, rest])),
-      defaultEnvironmentId: prepared.environment.id,
+      defaultEnvironmentId: run.environment.id,
     },
     cases,
   });
   return ExportPlaywrightResponseSchema.parse({
     filename,
     source,
-    environmentId: prepared.environment.id,
-    dataSource: prepared.environment.verification === 'synthetic-fallback' ? 'fallback' : 'live',
+    environmentId: run.environment.id,
+    dataSource: run.environment.verification === 'synthetic-fallback' ? 'fallback' : 'live',
     approvedEnvironments: approved,
     cases: cases.map((c) => ({
       caseId: c.caseId,
@@ -101,13 +128,126 @@ export function exportPlaywright(input: ExportInput): ExportPlaywrightResponse {
       intentionalFailure: c.intentionalFailure,
       requiresAuth: c.requiresAuth,
       assertions: c.assertions,
+      ...(c.caseRef === undefined ? {} : { caseRef: c.caseRef, origin: c.origin, authIntent: c.authIntent, credentialRef: c.credentialRef ?? null }),
     })),
     warnings: clampWarnings(warnings),
     setup: buildSetup(
-      prepared.environment.id,
+      run.environment.id,
       filename,
       approved,
-      cases.some((c) => c.status === 'exported' && c.requiresAuth),
+      cases.some((c) => c.status === 'exported' && c.spec?.auth === 'bearer'),
     ),
   });
+}
+
+function storedItem(ref: TestCaseRef, hit: StoredTestCase | undefined, operation: ApiOperation, environmentId: string, preblocked: NonNullable<ExportItem['stored']>['preblocked']): ExportItem {
+  const base: ExportItem =
+    hit === undefined
+      ? {
+          testCase: { id: ref.id, operationId: operation.id, category: 'positive', request: { operationId: operation.id, environmentId, pathParams: {}, queryParams: {}, headers: {} }, assertions: [], requiresReview: false, rationale: '' },
+          reviewed: false,
+          intentionalFailure: false,
+          operation,
+        }
+      : snapshotToPrepared(toRunSnapshot(hit, operation, hit.updatedAt), operation, environmentId, false);
+  const origin = hit === undefined ? 'generated' : hit.origin === 'manual' ? 'manual' : hit.modified ? 'modified' : 'generated';
+  return {
+    ...base,
+    stored: { ref, origin, authIntent: hit?.authIntent ?? 'configured', credentialRef: hit?.request.credentialRef ?? null, ...(preblocked === undefined ? {} : { preblocked }) },
+  };
+}
+
+/**
+ * Exports stored cases by `{id, revision}`. Nothing a W3 run would block is dropped: a stale or deleted ref, an invalid or
+ * foreign-environment case and a missing operation become visible `blocked` rows. The review gate mirrors the run's skip.
+ */
+export function exportStored(
+  req: ExportStoredRequest,
+  deps: { collection: ApiCollection | undefined; registry: readonly TargetConfig[]; testCases: StoredExportSource; authz: ExportAuthDeps },
+): ExportPlaywrightResponse {
+  const { collection } = deps;
+  if (collection === undefined) throw new AppError(404, 'NOT_FOUND', 'Collection not found');
+  const environment = deps.registry.find((t) => t.id === req.environmentId);
+  if (environment === undefined) throw new AppError(400, 'UNKNOWN_ENVIRONMENT', 'Unknown environment');
+  if (environment.status !== 'enabled' || environment.origin === undefined) throw new AppError(403, 'DESTINATION_DENIED', 'Environment is disabled');
+
+  const operations = new Map(collection.operations.map((o) => [o.id, o]));
+  const foreign: { path: string; message: string }[] = [];
+  const items: ExportItem[] = [];
+  req.refs.forEach((ref, i) => {
+    const hit = deps.testCases.getRevision(ref);
+    if (hit === undefined) {
+      let current: StoredTestCase | undefined;
+      try {
+        current = deps.testCases.get(ref.id);
+      } catch (err) {
+        if (!(err instanceof AppError && err.status === 404)) throw err;
+      }
+      if (current !== undefined && current.collectionId !== req.collectionId) {
+        foreign.push({ path: `refs.${i}`, message: 'Case does not belong to this collection' });
+        return;
+      }
+      const operation = (current === undefined ? undefined : operations.get(current.operationId)) ?? missingOperation(current?.operationId ?? '');
+      items.push(
+        storedItem(ref, undefined, operation, req.environmentId, 
+          current === undefined
+            ? { reason: 'case-deleted', errorCode: 'CASE_DELETED', message: 'The case no longer exists' }
+            : { reason: 'revision-changed', errorCode: 'REVISION_CHANGED', message: `The case is now at revision ${current.revision}` },
+        ),
+      );
+      return;
+    }
+    if (hit.collectionId !== req.collectionId) {
+      foreign.push({ path: `refs.${i}`, message: 'Case does not belong to this collection' });
+      return;
+    }
+    const operation = operations.get(hit.operationId);
+    const refusal: NonNullable<ExportItem['stored']>['preblocked'] =
+      operation === undefined
+        ? { reason: 'invalid-request', errorCode: 'OPERATION_MISSING', message: 'The operation no longer exists in the collection' }
+        : hit.request.environmentId !== req.environmentId
+          ? { reason: 'invalid-request', errorCode: 'ENVIRONMENT_MISMATCH', message: 'The case was designed for another environment' }
+          : !hit.validation.valid || hit.validation.draft
+            ? { reason: 'invalid-request', errorCode: 'DEFINITION_INVALID', message: 'The case definition is invalid or has an unresolved prerequisite' }
+            : undefined;
+    const item = storedItem(ref, hit, operation ?? missingOperation(hit.operationId), req.environmentId, refusal);
+    if (item.stored !== undefined && operation !== undefined) {
+      item.stored.authCheck = checkOperationAuth(
+        {
+          collection,
+          operation,
+          environment,
+          ...(hit.request.credentialRef === undefined ? {} : { credentialRef: hit.request.credentialRef }),
+          authIntent: hit.authIntent,
+          pathParams: hit.request.pathParams,
+          queryParams: hit.request.queryParams,
+          headers: hit.request.headers,
+        },
+        deps.authz,
+      );
+    }
+    const reviewed = hit.reviewStatus === 'approved' || hit.reviewStatus === 'not-required';
+    items.push({ ...item, reviewed, testCase: { ...item.testCase, requiresReview: true } });
+  });
+  if (foreign.length > 0) throw new AppError(400, 'VALIDATION_FAILED', 'Invalid export request', foreign.slice(0, 20));
+
+  const run: ExportRun = { collection, environment, items };
+  const { cases, warnings } = planCases(run, deps.registry);
+  return renderResponse(run, cases, warnings, deps.registry);
+}
+
+/**
+ * Pure and deterministic. Reuses `prepareRun`, so only cases the server generated can be exported and every refusal
+ * (404, 400, 403) is the one a run would give. Nothing is executed or stored, and no credential value is ever read.
+ */
+export function exportPlaywright(input: ExportInput): ExportPlaywrightResponse {
+  const { request } = input;
+  if ('refs' in request) {
+    if (input.stored === undefined) throw new AppError(400, 'VALIDATION_FAILED', 'Stored test cases are not available');
+    if (input.authz === undefined) throw new AppError(400, 'VALIDATION_FAILED', 'Stored test cases are not available');
+    return exportStored(request, { collection: input.collection, registry: input.registry, testCases: input.stored.testCases, authz: input.authz });
+  }
+  const prepared = prepareRun({ ...input, request });
+  const { cases, warnings } = planCases(prepared, input.registry);
+  return renderResponse(prepared, cases, warnings, input.registry);
 }

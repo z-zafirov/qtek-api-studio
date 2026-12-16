@@ -1,12 +1,33 @@
 import { z } from 'zod';
-import { HttpMethodSchema } from './domain.js';
+import { AuthIntentSchema, HttpMethodSchema } from './domain.js';
 import { DataSourceSchema } from './modes.js';
-import { RunTestsRequestSchema, type RunTestsRequest } from './test-runs.js';
+import { RunCaseOriginSchema, RunTestsRequestSchema, type RunTestsRequest } from './test-runs.js';
+import { TestCaseRefSchema } from './test-cases.js';
 import { TargetVerificationSchema } from './targets.js';
 
 /** The export request is the run request (D-30): the same twin check, caps and review flags apply. */
 export const ExportPlaywrightRequestSchema = RunTestsRequestSchema;
 export type ExportPlaywrightRequest = RunTestsRequest;
+
+/** Export stored `{id, revision}` refs; the server reads the case definitions. */
+export const ExportStoredRequestSchema = z
+  .object({
+    collectionId: z.string().min(1).max(128),
+    environmentId: z.string().min(1).max(128),
+    refs: z.array(TestCaseRefSchema).min(1).max(20),
+  })
+  .strict()
+  .superRefine((req, ctx) => {
+    const seen = new Set<string>();
+    req.refs.forEach((r, index) => {
+      if (seen.has(r.id)) ctx.addIssue({ code: 'custom', path: ['refs', index, 'id'], message: 'Duplicate case id' });
+      seen.add(r.id);
+    });
+  });
+export type ExportStoredRequest = z.infer<typeof ExportStoredRequestSchema>;
+
+export const ExportPlaywrightAnyRequestSchema = z.union([ExportPlaywrightRequestSchema, ExportStoredRequestSchema]);
+export type ExportPlaywrightAnyRequest = z.infer<typeof ExportPlaywrightAnyRequestSchema>;
 
 export const ExportCaseStatusSchema = z.enum(['exported', 'skipped', 'blocked']);
 export type ExportCaseStatus = z.infer<typeof ExportCaseStatusSchema>;
@@ -18,6 +39,11 @@ export const ExportReasonSchema = z.enum([
   'invalid-request',
   'unsupported-method',
   'unserializable',
+  'state-changing',
+  'unresolved-variable',
+  'auth-unsupported',
+  'revision-changed',
+  'case-deleted',
 ]);
 export type ExportReason = z.infer<typeof ExportReasonSchema>;
 
@@ -42,6 +68,11 @@ export const ExportCaseSchema = z
     intentionalFailure: z.boolean(),
     requiresAuth: z.boolean(),
     assertions: z.array(ExportedAssertionSchema),
+    caseRef: TestCaseRefSchema.optional(),
+    origin: RunCaseOriginSchema.optional(),
+    authIntent: AuthIntentSchema.optional(),
+    /** The credential reference NAME only, never a token or any secret value. */
+    credentialRef: z.string().nullable().optional(),
   })
   .strict();
 export type ExportCase = z.infer<typeof ExportCaseSchema>;

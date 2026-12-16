@@ -212,6 +212,37 @@ describe('export never carries a credential', () => {
   });
 });
 
+describe('stored export over route', () => {
+  it('stored export over route', async () => {
+    const listOp = (await (await fetch(`${studio.baseUrl}/api/collections/${collectionId}`)).json()) as { collection?: { operations: { id: string; originalOperationId?: string }[] } };
+    const operationId = listOp.collection?.operations.find((o) => o.originalOperationId === 'listStations')?.id ?? listStations.operationId;
+    const created = await post('/tests', {
+      collectionId,
+      operationId,
+      category: 'positive',
+      name: 'Manual list',
+      request: { environmentId: 'charge-fallback', pathParams: {}, queryParams: {}, headers: {} },
+      authIntent: 'none',
+      assertions: [{ type: 'status', expected: 200 }],
+    });
+    expect(created.status).toBe(201);
+    const made = (await created.json()) as { testCase: { id: string; revision: number } };
+    const approved = await post(`/tests/${made.testCase.id}/approve`, { expectedRevision: made.testCase.revision });
+    const ref = ((await approved.json()) as { testCase: { id: string; revision: number } }).testCase;
+    const res = await post('/export/playwright', { collectionId, environmentId: 'charge-fallback', refs: [{ id: ref.id, revision: ref.revision }] });
+    expect(res.status).toBe(200);
+    const out = ExportPlaywrightResponseSchema.parse(await res.json());
+    expect(out.cases[0]).toMatchObject({ status: 'exported', origin: 'manual', caseRef: { id: ref.id, revision: ref.revision } });
+    expect(hits).toBe(0);
+  });
+
+  it('stored export 21 refs 400', async () => {
+    const refs = Array.from({ length: 21 }, (_, i) => ({ id: `tcr_${i.toString(16).padStart(16, '0')}`, revision: 1 }));
+    const err = await expectError(await post('/export/playwright', { collectionId, environmentId: 'charge-fallback', refs }), 400, 'VALIDATION_FAILED');
+    expect(err.message).toContain('21');
+  });
+});
+
 describe('export is read-only', () => {
   it('during a run in flight it answers 200, sends nothing and stores nothing (never 409)', async () => {
     let release: () => void = () => undefined;

@@ -2,10 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   INTENTIONAL_FAILURE_STATUS,
   MAX_CASES_PER_RUN,
+  MAX_PREFLIGHT_CASES,
+  PreflightRequestSchema,
+  RunBlockReasonSchema,
   RunIdSchema,
+  RunTestsAnyRequestSchema,
+  RunStoredTestsRequestSchema,
+  SkipReasonSchema,
   RunTestsRequestSchema,
   TestRunDetailSchema,
 } from './test-runs.js';
+import { BlockReasonSchema } from './errors.js';
 
 const testCase = (id: string) => ({
   id,
@@ -104,5 +111,67 @@ describe('RunIdSchema', () => {
     expect(RunIdSchema.safeParse('run_0123456789abcdef').success).toBe(true);
     expect(RunIdSchema.safeParse('run_0123').success).toBe(false);
     expect(RunIdSchema.safeParse('../etc').success).toBe(false);
+  });
+});
+
+const ref = (i: number) => ({ id: `tcr_${i.toString(16).padStart(16, '0')}`, revision: 1 });
+const stored = (n: number, extra: Record<string, unknown> = {}) => ({
+  collectionId: 'col',
+  environmentId: 'env',
+  refs: Array.from({ length: n }, (_v, i) => ref(i)),
+  ...extra,
+});
+
+describe('stored run request', () => {
+  it('rejects 21 refs with the exact count in the message', () => {
+    const r = RunStoredTestsRequestSchema.safeParse(stored(21));
+    expect(r.success).toBe(false);
+    const message = r.error?.issues.map((i) => i.message).join(' ') ?? '';
+    expect(message).toContain('21');
+    expect(message).toContain('20');
+    expect(RunStoredTestsRequestSchema.safeParse(stored(20)).success).toBe(true);
+  });
+  it('reports the real count above the preflight cap too', () => {
+    const r = RunStoredTestsRequestSchema.safeParse(stored(1500));
+    expect(r.error?.issues.map((i) => i.message).join(' ')).toContain('1500');
+  });
+  it('refuses duplicate ref ids at refs.1.id', () => {
+    const r = RunStoredTestsRequestSchema.safeParse({ ...stored(0), refs: [ref(1), ref(1)] });
+    expect(r.error?.issues.some((i) => i.path.join('.') === 'refs.1.id')).toBe(true);
+  });
+  it('union routes inline and stored bodies; both keys refused', () => {
+    expect(RunTestsAnyRequestSchema.safeParse(request(1)).success).toBe(true);
+    expect(RunTestsAnyRequestSchema.safeParse(stored(1)).success).toBe(true);
+    expect(RunTestsAnyRequestSchema.safeParse({ ...request(1), refs: [ref(1)] }).success).toBe(false);
+  });
+  it('the legacy inline count message names the count', () => {
+    const r = RunTestsRequestSchema.safeParse(request(20, { includeIntentionalFailure: true }));
+    expect(r.error?.issues[0]?.message).toBe('21 cases selected; a run takes at most 20');
+  });
+});
+
+describe('old run fixtures and enums', () => {
+  it('an old TestRunDetail without the new fields still parses', () => {
+    expect(TestRunDetailSchema.safeParse(detail()).success).toBe(true);
+  });
+  it('blocked is a SkipReason; RunBlockReason accepts every BlockReason', () => {
+    expect(SkipReasonSchema.safeParse('blocked').success).toBe(true);
+    expect(SkipReasonSchema.safeParse('run-timeout').success).toBe(true);
+    for (const reason of BlockReasonSchema.options) expect(RunBlockReasonSchema.safeParse(reason).success).toBe(true);
+    expect(RunBlockReasonSchema.safeParse('revision-changed').success).toBe(true);
+    expect(RunBlockReasonSchema.safeParse('nope').success).toBe(false);
+  });
+});
+
+describe('PreflightRequestSchema', () => {
+  const base = { collectionId: 'col', environmentId: 'env' };
+  it('caps refs at MAX_PREFLIGHT_CASES', () => {
+    const refs = (n: number) => Array.from({ length: n }, (_v, i) => ref(i));
+    expect(PreflightRequestSchema.safeParse({ ...base, selection: { kind: 'refs', refs: refs(MAX_PREFLIGHT_CASES) } }).success).toBe(true);
+    expect(PreflightRequestSchema.safeParse({ ...base, selection: { kind: 'refs', refs: refs(MAX_PREFLIGHT_CASES + 1) } }).success).toBe(false);
+  });
+  it('accepts the all selection with optional operation ids', () => {
+    expect(PreflightRequestSchema.safeParse({ ...base, selection: { kind: 'all' } }).success).toBe(true);
+    expect(PreflightRequestSchema.safeParse({ ...base, selection: { kind: 'all', operationIds: [] } }).success).toBe(false);
   });
 });

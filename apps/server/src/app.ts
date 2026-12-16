@@ -1,4 +1,4 @@
-import type { TargetConfig } from '@studio/contracts';
+import type { StoredTestCase, TargetConfig } from '@studio/contracts';
 import express, { type Express, type Router } from 'express';
 import type { ServerConfig } from './config/env.js';
 import { errorMiddleware, notFound } from './http/errors.js';
@@ -8,6 +8,8 @@ import { createProposalStore } from './modules/ai/proposal-store.js';
 import { resolveAiProvider, type AiProvider, type ResolvedAiProvider } from './modules/ai/provider.js';
 import { createCollectionStore } from './modules/collections/index.js';
 import { OUTBOUND_HTTP_POLICY, adaptCredentialResolver, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
+import { evaluateEligibility } from './modules/test-runs/eligibility.js';
+import { preflight } from './modules/test-runs/preflight.js';
 import { createTestCaseRepository, createTestCaseService } from './modules/test-cases/index.js';
 import { createOpenApiImporter } from './modules/openapi-import/index.js';
 import { createTestRunner, type TestRunnerDeps } from './modules/test-runs/index.js';
@@ -19,6 +21,7 @@ import { createProfileCredentialStore, type CredentialStore } from './modules/se
 import type { OutboundOptions } from './modules/security/outbound-http.js';
 import { buildAiProviderRegistry, buildExecutionRegistry, buildSpecSourceRegistry } from './modules/security/targets.js';
 import { createAiRouter } from './routes/ai.js';
+import { createAiProposalsRouter } from './routes/ai-proposals.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createCollectionsRouter } from './routes/collections.js';
 import { createCredentialsRouter } from './routes/credentials.js';
@@ -103,9 +106,18 @@ export function createApp(deps: AppDeps): Express {
     registry,
     syntheticPairwise,
     proposals: proposals.lookup,
+    testCases,
+    policy,
+    auth,
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...deps.testRuns,
   });
+
+  const isCurrentlyEligible = (c: StoredTestCase): boolean => {
+    const collection = collections.get(c.collectionId);
+    if (collection === undefined) return false;
+    return evaluateEligibility({ testCase: c, collection, environmentId: c.request.environmentId, registry }, { policy, auth }).executable;
+  };
 
   const resolved: ResolvedAiProvider =
     deps.ai?.provider === null
@@ -129,11 +141,11 @@ export function createApp(deps: AppDeps): Express {
   // Mounted before the global 100 kb parser: the import route carries its own 3 MB parser.
   app.use('/api', createOpenApiImportRouter({ importer, collections }));
   // Same for the run route: its own 1 MB parser, because schema assertions inflate the body.
-  app.use('/api', createTestRunsRouter({ runner }));
+  app.use('/api', createTestRunsRouter({ runner, preflight: (req) => preflight(req, { testCases, collections, registry, policy, auth }) }));
   // Export carries its own 1 MB parser too. It never executes, so it never takes the run lock.
   // Test cases carry their own 1 MB parser as well.
   app.use('/api', createTestCasesRouter({ testCases }));
-  app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise, proposals: proposals.lookup }));
+  app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise, proposals: proposals.lookup, testCases, authz: { policy, auth } }));
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', createHealthRouter({ config: deps.config, now, registry }));
   app.use('/api', createCollectionsRouter({ collections }));
@@ -141,8 +153,9 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', createCredentialsRouter({ credentialStore }));
   app.use('/api', createAuthRouter({ authManager, policy, collections, registry }));
   app.use('/api', createExecutionRouter({ executor }));
-  app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise, testCases, clock: () => performance.now(), now }));
+  app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise, testCases, isCurrentlyEligible, clock: () => performance.now(), now }));
   app.use('/api', createAiRouter({ ai }));
+  app.use('/api', createAiProposalsRouter({ proposals: proposals.lookup, testCases, collections }));
   for (const router of deps.extraRouters ?? []) app.use('/api', router);
   app.use('/api', notFound);
   app.use(errorMiddleware);

@@ -34,7 +34,7 @@ type AssertionSpec =
 interface CaseSpec {
   method: Method;
   pathAndQuery: string;
-  requiresAuth: boolean;
+  auth: 'bearer' | 'none' | 'synthetic-invalid';
   headers: Record<string, string>;
   bodyJson?: string;
   assertions: AssertionSpec[];
@@ -59,6 +59,8 @@ const REDACTED_KEYS: string[] = __REDACTED_KEYS__;
 const MAX_RESPONSE_BYTES: number = __MAX_RESPONSE_BYTES__;
 const TIMEOUT_MS: number = __TIMEOUT_MS__;
 const REDACTED = '[REDACTED]';
+// Fixed and not a secret: it only proves the target rejects a bad credential.
+const SYNTHETIC_AUTHORIZATION = 'Bearer ' + 'qtek-synthetic-invalid-export';
 const MAX_PATH_SEGMENT = 40;
 const MAX_MESSAGE = 300;
 
@@ -221,9 +223,9 @@ function evaluate(received: Received, assertions: AssertionSpec[]): Outcome[] {
   });
 }
 
-async function send(ctx: APIRequestContext, spec: CaseSpec, url: URL, token: string | undefined): Promise<APIResponse> {
+async function send(ctx: APIRequestContext, spec: CaseSpec, url: URL, authorization: string | undefined): Promise<APIResponse> {
   const headers: Record<string, string> = { accept: 'application/json', 'accept-encoding': 'identity', 'user-agent': 'secure-ai-api-test-studio', ...spec.headers };
-  if (token !== undefined) headers['authorization'] = 'Bearer ' + token;
+  if (authorization !== undefined) headers['authorization'] = authorization;
   if (spec.bodyJson !== undefined) headers['content-type'] = 'application/json';
   const init = {
     headers,
@@ -250,7 +252,8 @@ async function send(ctx: APIRequestContext, spec: CaseSpec, url: URL, token: str
 
 async function runCase(spec: CaseSpec): Promise<void> {
   const url = resolveTarget(spec.method, spec.pathAndQuery);
-  const token = spec.requiresAuth ? bearer() : undefined;
+  const token = spec.auth === 'bearer' ? bearer() : undefined;
+  const authorization = spec.auth === 'synthetic-invalid' ? SYNTHETIC_AUTHORIZATION : token === undefined ? undefined : 'Bearer ' + token;
   const secrets = token === undefined ? [] : [token];
   const ctx = await request.newContext(CONTEXT_OPTIONS as ContextOptions);
   let outcomes: Outcome[];
@@ -258,7 +261,7 @@ async function runCase(spec: CaseSpec): Promise<void> {
     let response: APIResponse;
     let raw: Buffer | undefined;
     try {
-      response = await send(ctx, spec, url, token);
+      response = await send(ctx, spec, url, authorization);
       if (!(Number(response.headers()['content-length']) > MAX_RESPONSE_BYTES)) raw = await response.body();
     } catch (error) {
       // Only the error name: Playwright's call log can list request headers.

@@ -25,4 +25,14 @@ describe('createRunStore', () => {
   it('returns undefined for an unknown id', () => {
     expect(createRunStore().get('run_ffffffffffffffff')).toBeUndefined();
   });
+  it('list returns copies newest last', () => {
+    const store = createRunStore();
+    store.save(run(1));
+    store.save(run(2));
+    const listed = store.list();
+    expect(listed.map((r) => r.passed)).toEqual([1, 2]);
+    const [first] = listed;
+    if (first !== undefined) first.passed = 99;
+    expect(store.list()[0]?.passed).toBe(1);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ExportPlaywrightRequestSchema, ExportPlaywrightResponseSchema } from './export.js';
+import { ExportPlaywrightAnyRequestSchema, ExportStoredRequestSchema, ExportPlaywrightRequestSchema, ExportPlaywrightResponseSchema } from './export.js';
 
 const testCase = (id: string) => ({
   id,
@@ -57,5 +57,23 @@ describe('ExportPlaywrightRequestSchema (alias of the run request)', () => {
     expect(ExportPlaywrightRequestSchema.safeParse(many).success).toBe(false);
     const dup = { collectionId: 'c', environmentId: 'e', cases: [testCase('a'), testCase('a')] };
     expect(ExportPlaywrightRequestSchema.safeParse(dup).success).toBe(false);
+  });
+});
+
+describe('ExportStoredRequestSchema', () => {
+  const ref = (i: number) => ({ id: `tcr_${i.toString(16).padStart(16, '0')}`, revision: 1 });
+  const body = (n: number) => ({ collectionId: 'col', environmentId: 'env', refs: Array.from({ length: n }, (_v, i) => ref(i)) });
+  it('is strict and capped at 20; legacy still parses', () => {
+    expect(ExportStoredRequestSchema.safeParse(body(20)).success).toBe(true);
+    expect(ExportStoredRequestSchema.safeParse(body(21)).success).toBe(false);
+    expect(ExportStoredRequestSchema.safeParse(body(0)).success).toBe(false);
+    expect(ExportStoredRequestSchema.safeParse({ ...body(1), extra: 1 }).success).toBe(false);
+    const legacy = { collectionId: 'col', environmentId: 'env', cases: [testCase('a')] };
+    expect(ExportPlaywrightAnyRequestSchema.safeParse(legacy).success).toBe(true);
+    expect(ExportPlaywrightAnyRequestSchema.safeParse(body(1)).success).toBe(true);
+    expect(ExportPlaywrightAnyRequestSchema.safeParse({ ...legacy, refs: body(1).refs }).success).toBe(false);
+  });
+  it('refuses a duplicate case id', () => {
+    expect(ExportStoredRequestSchema.safeParse({ ...body(1), refs: [ref(0), ref(0)] }).success).toBe(false);
   });
 });

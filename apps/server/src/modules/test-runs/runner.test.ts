@@ -1,9 +1,12 @@
-import type { ApiCollection, ExecuteRequest, ExecutionResult, RunCaseInput, TargetConfig, TestCase } from '@studio/contracts';
-import { RunTestsRequestSchema, TestRunDetailSchema } from '@studio/contracts';
+import type { ApiCollection, ApiOperation, AuthorizationRule, ExecuteRequest, ExecutionResult, RunCaseInput, StoredTestCase, TargetConfig, TestCase, TestCaseRef } from '@studio/contracts';
+import { RunStoredTestsRequestSchema, RunTestsRequestSchema, TestRunDetailSchema } from '@studio/contracts';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AppError } from '../../http/errors.js';
 import type { RequestExecutor } from '../execution/index.js';
+import { createAuthorizationPolicy } from '../security/authorization-policy.js';
+import type { AuthManager } from '../security/auth-manager.js';
+import type { TestCaseService } from '../test-cases/service.js';
 import { createOpenApiImporter } from '../openapi-import/index.js';
 import { designTests } from '../test-design/index.js';
 import { loadSyntheticPairwiseFixture } from '../test-design/synthetic-fixture.js';
@@ -262,5 +265,306 @@ describe('startTestRun', () => {
     const run = await setup(executor, { collections: { get: () => structuredClone(wide) } }).runner.startTestRun(body([oversized]));
     expect(executor.calls).toHaveLength(0);
     expect(run.results[0]).toMatchObject({ verdict: 'error', errorCode: 'VALIDATION_FAILED' });
+  });
+});
+
+describe('startStoredRun', () => {
+  const API = { title: 'Demo', version: '1' };
+  const storedEnv: TargetConfig = { ...env, id: 'env-a', allowedMethods: ['GET', 'HEAD', 'OPTIONS', 'POST'] };
+  const baseOp = (id: string, method: ApiOperation['method'], path: string, secured = false): ApiOperation => ({
+    id,
+    method,
+    path,
+    tags: [],
+    deprecated: false,
+    security: secured ? [{ schemes: [{ name: 'bearerAuth', scopes: [] }] }] : [],
+    requiresAuth: secured,
+    securitySource: secured ? 'operation' : 'none',
+    authOptional: false,
+    parameters: [],
+    responses: {},
+  });
+  const small: ApiCollection = {
+    id: 'c1',
+    title: API.title,
+    version: API.version,
+    openapiVersion: '3.0.3',
+    provenance: { kind: 'file', dataClass: 'synthetic', importedAt: '2026-01-01T00:00:00.000Z' },
+    declaredServers: [],
+    tags: [],
+    securitySchemes: [{ name: 'bearerAuth', type: 'http', scheme: 'bearer' }],
+    globalSecurity: [],
+    operations: [baseOp('list', 'GET', '/things'), baseOp('me', 'GET', '/me', true), baseOp('create', 'POST', '/things')],
+  };
+  const rules: AuthorizationRule[] = [
+    { id: 'r-create', environmentId: 'env-a', api: API, note: 't', operations: [{ method: 'POST', path: '/things' }], credentialRefs: ['anonymous'] },
+    { id: 'r-me', environmentId: 'env-a', api: API, note: 't', operations: [{ method: 'GET', path: '/me' }], credentialRefs: ['prof-a'] },
+  ];
+  let seq = 0;
+  const mk = (over: Partial<StoredTestCase> = {}, request: Partial<StoredTestCase['request']> = {}): StoredTestCase => {
+    seq += 1;
+    const id = `tcr_${seq.toString(16).padStart(16, '0')}`;
+    const operationId = over.operationId ?? 'list';
+    return {
+      id,
+      operationId,
+      category: 'positive',
+      request: { operationId, environmentId: 'env-a', pathParams: {}, queryParams: {}, headers: {}, ...request },
+      assertions: [{ type: 'status', expected: 200 }],
+      requiresReview: true,
+      rationale: '',
+      collectionId: 'c1',
+      name: `case ${seq}`,
+      description: '',
+      notes: '',
+      origin: 'manual',
+      generation: null,
+      duplicatedFrom: null,
+      authIntent: 'none',
+      preconditions: [],
+      reviewStatus: 'approved',
+      revision: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      approvedAt: null,
+      approvedRevision: null,
+      modified: false,
+      hasGeneratedBaseline: false,
+      validation: { valid: true, draft: false, issues: [] },
+      ...over,
+    };
+  };
+  const refOf = (c: StoredTestCase): TestCaseRef => ({ id: c.id, revision: c.revision });
+
+  function repo(initial: StoredTestCase[]) {
+    const cases = new Map(initial.map((c) => [c.id, structuredClone(c)]));
+    const service: Pick<TestCaseService, 'get' | 'getRevision' | 'list'> = {
+      get(id) {
+        const found = cases.get(id);
+        if (found === undefined) throw new AppError(404, 'NOT_FOUND', 'Test case not found');
+        return structuredClone(found);
+      },
+      getRevision: (ref) => {
+        const found = cases.get(ref.id);
+        return found?.revision === ref.revision ? structuredClone(found) : undefined;
+      },
+      list: (q) => {
+        const all = [...cases.values()].filter((c) => c.collectionId === q.collectionId);
+        return { collectionId: q.collectionId, storage: 'in-memory', total: all.length, testCases: structuredClone(all), generation: [] };
+      },
+    };
+    return { cases, service };
+  }
+
+  const authState = { expired: false };
+  const fakeAuth = (): Pick<AuthManager, 'resolve' | 'isTokenOperation' | 'profiles'> => ({
+    profiles: () => [{ id: 'prof-a', label: 'A', kind: 'static-bearer', scheme: 'bearer', environmentId: 'env-a' }],
+    isTokenOperation: () => false,
+    resolve: (_ref, b) => (authState.expired ? { ok: false, reason: 'credential-expired', message: 'Token expired' } : { ok: true, scheme: b.scheme, headerValue: 'X', secrets: [] }),
+  });
+
+  function stored(initial: StoredTestCase[], executor: RequestExecutor, over: Partial<TestRunnerDeps> = {}) {
+    authState.expired = false;
+    const r = repo(initial);
+    const built = setup(executor, {
+      collections: { get: (cid) => (cid === 'c1' ? structuredClone(small) : undefined) },
+      registry: [storedEnv],
+      testCases: r.service,
+      policy: createAuthorizationPolicy(rules),
+      auth: fakeAuth(),
+      ...over,
+    });
+    return { ...built, ...r };
+  }
+  const req = (refs: TestCaseRef[], confirmed: TestCaseRef[] = []) =>
+    RunStoredTestsRequestSchema.parse({ collectionId: 'c1', environmentId: 'env-a', refs, confirmedStateChanges: confirmed });
+
+  it('runs exact revisions in ref order, one at a time', async () => {
+    const a = mk();
+    const b = mk();
+    const executor = fakeExecutor(async () => ok());
+    const { runner } = stored([a, b], executor);
+    const run = await runner.startStoredRun(req([refOf(b), refOf(a)]));
+    expect(run.results.map((r) => r.caseRef)).toEqual([refOf(b), refOf(a)]);
+    expect(executor.maxInFlight).toBe(1);
+    expect(run.selection).toEqual({ kind: 'stored', requested: 2 });
+    expect(run.caseSnapshots?.map((s) => s.ref)).toEqual([refOf(b), refOf(a)]);
+    expect(executor.calls[0]).toEqual({ collectionId: 'c1', operationId: 'list', environmentId: 'env-a', pathParams: {}, queryParams: {}, headers: {}, authIntent: 'none', confirmStateChange: false });
+  });
+
+  it('mixed generated, manual and modified suite runs; origins in results', async () => {
+    const m = mk();
+    const g = mk({ origin: 'generated', requiresReview: false, reviewStatus: 'not-required' });
+    const x = mk({ origin: 'generated', modified: true });
+    const run = await stored([m, g, x], fakeExecutor(() => ok())).runner.startStoredRun(req([refOf(m), refOf(g), refOf(x)]));
+    expect(run.results.map((r) => [r.origin, r.verdict])).toEqual([['manual', 'passed'], ['generated', 'passed'], ['modified', 'passed']]);
+    expect(run.report.byOrigin?.map((o) => o.key)).toEqual(['generated', 'manual', 'modified']);
+    expect(run.report.design?.storedCases).toEqual({ generated: 1, manual: 1, modified: 1 });
+  });
+
+  it('a stale revision is blocked revision-changed and not executed; the latest approved revision runs when referenced', async () => {
+    const a = mk();
+    const executor = fakeExecutor(() => ok());
+    const { runner, cases } = stored([a], executor);
+    cases.set(a.id, { ...a, revision: 2 });
+    const stale = await runner.startStoredRun(req([refOf(a)]));
+    expect(executor.calls).toHaveLength(0);
+    expect(stale.results[0]).toMatchObject({ verdict: 'skipped', skipReason: 'blocked' });
+    expect(stale.results[0]?.blockReasons?.[0]?.reason).toBe('revision-changed');
+    expect(stale.caseSnapshots).toEqual([]);
+    const latest = await runner.startStoredRun(req([{ id: a.id, revision: 2 }]));
+    expect(latest.results[0]?.verdict).toBe('passed');
+    expect(executor.calls).toHaveLength(1);
+  });
+
+  it('a deleted case is blocked case-deleted', async () => {
+    const a = mk();
+    const executor = fakeExecutor(() => ok());
+    const { runner, cases } = stored([a], executor);
+    cases.delete(a.id);
+    const run = await runner.startStoredRun(req([refOf(a)]));
+    expect(run.results[0]?.blockReasons?.map((b) => b.reason)).toEqual(['case-deleted']);
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  it('unapproved case blocked not-approved, executor not called', async () => {
+    const a = mk({ reviewStatus: 'review-required' });
+    const executor = fakeExecutor(() => ok());
+    const run = await stored([a], executor).runner.startStoredRun(req([refOf(a)]));
+    expect(run.results[0]).toMatchObject({ verdict: 'skipped', skipReason: 'blocked' });
+    expect(run.results[0]?.blockReasons?.map((b) => b.reason)).toContain('not-approved');
+    expect(executor.calls).toHaveLength(0);
+    expect(run.report.counts.blocked).toBe(1);
+  });
+
+  it('state-changing case without confirmation is blocked confirmation-required with zero calls; confirmed runs', async () => {
+    const a = mk({ operationId: 'create' });
+    const executor = fakeExecutor(() => ok(201));
+    const { runner } = stored([a], executor);
+    const blocked = await runner.startStoredRun(req([refOf(a)]));
+    expect(blocked.results[0]?.blockReasons?.map((b) => b.reason)).toEqual(['confirmation-required']);
+    expect(blocked.results[0]?.stateChanging).toBe(true);
+    expect(executor.calls).toHaveLength(0);
+    const confirmed = await runner.startStoredRun(req([refOf(a)], [refOf(a)]));
+    expect(confirmed.results[0]?.verdict).toBe('failed');
+    expect(executor.calls[0]).toMatchObject({ operationId: 'create', confirmStateChange: true, authIntent: 'none' });
+    expect(confirmed.confirmedStateChanges).toEqual([refOf(a)]);
+  });
+
+  it('confirmation for a ref outside the run is 400', async () => {
+    const a = mk();
+    const b = mk();
+    const executor = fakeExecutor(() => ok());
+    const { runner } = stored([a, b], executor);
+    await expect(runner.startStoredRun(req([refOf(a)], [refOf(b)]))).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED', details: [{ path: 'confirmedStateChanges.0' }] });
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  it('missing credential produces blocked credential-missing', async () => {
+    const a = mk({ operationId: 'me', authIntent: 'configured' });
+    const executor = fakeExecutor(() => ok());
+    const run = await stored([a], executor).runner.startStoredRun(req([refOf(a)]));
+    expect(run.results[0]?.blockReasons?.map((b) => b.reason)).toContain('credential-missing');
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  it('token expired mid-run blocks later protected cases, no retry, no reauth', async () => {
+    const a = mk({ operationId: 'me', authIntent: 'configured' }, { credentialRef: 'prof-a' });
+    const b = mk({ operationId: 'me', authIntent: 'configured' }, { credentialRef: 'prof-a' });
+    const c = mk();
+    const executor = fakeExecutor(() => {
+      authState.expired = true;
+      return ok();
+    });
+    const { runner } = stored([a, b, c], executor);
+    const run = await runner.startStoredRun(req([refOf(a), refOf(b), refOf(c)]));
+    expect(run.results.map((r) => r.verdict)).toEqual(['passed', 'skipped', 'passed']);
+    expect(run.results[1]?.blockReasons?.map((x) => x.reason)).toEqual(['credential-expired']);
+    expect(executor.calls).toHaveLength(2);
+  });
+
+  it('executor refusal with reason becomes blocked, without reason stays error', async () => {
+    const a = mk();
+    const b = mk();
+    const executor = fakeExecutor((_r, i) => {
+      if (i === 0) throw new AppError(401, 'CREDENTIAL_UNAVAILABLE', 'Credential expired', undefined, 'credential-expired');
+      throw new AppError(400, 'VALIDATION_FAILED', 'bad');
+    });
+    const run = await stored([a, b], executor).runner.startStoredRun(req([refOf(a), refOf(b)]));
+    expect(run.results[0]).toMatchObject({ verdict: 'skipped', skipReason: 'blocked', errorCode: 'CREDENTIAL_UNAVAILABLE' });
+    expect(run.results[1]).toMatchObject({ verdict: 'error', errorCode: 'VALIDATION_FAILED' });
+    expect(executor.calls).toHaveLength(2);
+  });
+
+  it('expected 401 assertion passes', async () => {
+    const a = mk({ assertions: [{ type: 'status', expected: 401 }] });
+    const run = await stored([a], fakeExecutor(() => ok(401))).runner.startStoredRun(req([refOf(a)]));
+    expect(run.results[0]?.verdict).toBe('passed');
+  });
+
+  it('edit and delete after the run leave the stored run unchanged', async () => {
+    const a = mk();
+    const { runner, cases } = stored([a], fakeExecutor(() => ok()));
+    const run = await runner.startStoredRun(req([refOf(a)]));
+    cases.set(a.id, { ...a, revision: 2, name: 'edited', assertions: [] });
+    cases.delete(a.id);
+    expect(runner.getRun(run.id)).toEqual(run);
+    expect(run.caseSnapshots?.[0]?.name).toBe(a.name);
+  });
+
+  it('edit during the run does not change what runs', async () => {
+    const a = mk({ queryParams: {} } as Partial<StoredTestCase>);
+    const b = mk();
+    const gate = deferred();
+    const executor = fakeExecutor((_r, i) => (i === 0 ? gate.promise : ok()));
+    const { runner, cases } = stored([a, b], executor);
+    const pending = runner.startStoredRun(req([refOf(a), refOf(b)]));
+    await new Promise((r) => setTimeout(r, 0));
+    cases.set(b.id, { ...b, revision: 2, request: { ...b.request, queryParams: { x: '1' } } });
+    gate.resolve(ok());
+    const run = await pending;
+    expect(run.results.map((r) => r.verdict)).toEqual(['passed', 'passed']);
+    expect(executor.calls[1]?.queryParams).toEqual({});
+  });
+
+  it('cases from another collection are 400', async () => {
+    const a = mk({ collectionId: 'other' });
+    const executor = fakeExecutor(() => ok());
+    await expect(stored([a], executor).runner.startStoredRun(req([refOf(a)]))).rejects.toMatchObject({ status: 400, details: [{ path: 'refs.0' }] });
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  it('request-level refusals: unknown collection 404, unknown environment 400, no testCases 400', async () => {
+    const a = mk();
+    const { runner } = stored([a], fakeExecutor(() => ok()));
+    await expect(runner.startStoredRun({ ...req([refOf(a)]), collectionId: 'nope' })).rejects.toMatchObject({ status: 404 });
+    await expect(runner.startStoredRun({ ...req([refOf(a)]), environmentId: 'zzz' })).rejects.toMatchObject({ status: 400, code: 'UNKNOWN_ENVIRONMENT' });
+    const bare = setup(fakeExecutor(() => ok()));
+    await expect(bare.runner.startStoredRun(req([refOf(a)]))).rejects.toMatchObject({ status: 400, message: 'Stored test cases are not available' });
+  });
+
+  it('blocked cases are counted, never omitted: results.length === refs.length', async () => {
+    const a = mk();
+    const b = mk({ reviewStatus: 'review-required' });
+    const c = mk({ operationId: 'create' });
+    const run = await stored([a, b, c], fakeExecutor(() => ok())).runner.startStoredRun(req([refOf(a), refOf(b), refOf(c), { id: 'tcr_ffffffffffffffff', revision: 1 }]));
+    expect(run.results).toHaveLength(4);
+    expect(run.skipped).toBe(3);
+    expect(run.report.counts).toMatchObject({ total: 4, blocked: 3 });
+    expect(run.report.selection?.requestedCases).toBe(4);
+  });
+
+  it('409 while a stored or inline run is in flight; listRuns is newest first', async () => {
+    const a = mk();
+    const gate = deferred();
+    const executor = fakeExecutor(() => gate.promise);
+    const { runner } = stored([a], executor);
+    const first = runner.startStoredRun(req([refOf(a)]));
+    await expect(runner.startStoredRun(req([refOf(a)]))).rejects.toMatchObject({ status: 409, code: 'RUN_IN_PROGRESS' });
+    await expect(runner.startTestRun(body([stationsCase]))).rejects.toMatchObject({ status: 409, code: 'RUN_IN_PROGRESS' });
+    gate.resolve(ok());
+    await first;
+    const second = await runner.startStoredRun(req([refOf(a)]));
+    expect(runner.listRuns().map((r) => r.id)).toEqual([second.id, (await first).id]);
   });
 });

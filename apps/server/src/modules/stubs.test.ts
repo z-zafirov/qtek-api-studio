@@ -96,4 +96,11 @@ describe('module stubs', () => {
       }
     }
   });
+
+  it('adopt-proposal never executes or approves', () => {
+    const text = readFileSync(join(srcRoot, 'modules', 'test-cases', 'adopt-proposal.ts'), 'utf8');
+    for (const banned of ['createRequestExecutor', 'startTestRun', 'approve(', 'credentialRef:', 'outbound-http']) {
+      expect(text, `adopt-proposal contains ${banned}`).not.toContain(banned);
+    }
+  });
 });
