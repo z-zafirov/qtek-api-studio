@@ -72,4 +72,28 @@ describe('module stubs', () => {
       }
     }
   });
+
+  it('test-cases and bulk generation never execute', () => {
+    const designDir = join(srcRoot, 'modules', 'test-design');
+    const files = [
+      ...sourceFiles(join(srcRoot, 'modules', 'test-cases')),
+      join(designDir, 'bulk.ts'),
+      join(designDir, 'merge.ts'),
+    ];
+    expect(files.length).toBeGreaterThanOrEqual(5);
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      for (const banned of [
+        'createRequestExecutor',
+        'RequestExecutor',
+        'startTestRun',
+        'outbound-http',
+        'CredentialResolver',
+        'eval(',
+        'new Function',
+      ]) {
+        expect(text, `${file} contains ${banned}`).not.toContain(banned);
+      }
+    }
+  });
 });

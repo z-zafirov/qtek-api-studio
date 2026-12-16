@@ -6,6 +6,7 @@ export * from './auth.js';
 export * from './domain.js';
 export * from './collections.js';
 export * from './test-design.js';
+export * from './test-cases.js';
 export * from './test-runs.js';
 export * from './export.js';
 export * from './ai.js';

@@ -8,6 +8,7 @@ import { createProposalStore } from './modules/ai/proposal-store.js';
 import { resolveAiProvider, type AiProvider, type ResolvedAiProvider } from './modules/ai/provider.js';
 import { createCollectionStore } from './modules/collections/index.js';
 import { OUTBOUND_HTTP_POLICY, adaptCredentialResolver, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
+import { createTestCaseRepository, createTestCaseService } from './modules/test-cases/index.js';
 import { createOpenApiImporter } from './modules/openapi-import/index.js';
 import { createTestRunner, type TestRunnerDeps } from './modules/test-runs/index.js';
 import { loadSyntheticPairwiseFixture, type SyntheticPairwiseFixture } from './modules/test-design/synthetic-fixture.js';
@@ -26,6 +27,7 @@ import { createExecutionRouter } from './routes/execution.js';
 import { createHealthRouter } from './routes/health.js';
 import { createOpenApiImportRouter } from './routes/openapi-import.js';
 import { createPlaywrightExportRouter } from './routes/playwright-export.js';
+import { createTestCasesRouter } from './routes/test-cases.js';
 import { createTestDesignRouter } from './routes/test-design.js';
 import { createTestRunsRouter } from './routes/test-runs.js';
 
@@ -49,6 +51,8 @@ export interface AppDeps {
   syntheticPairwise?: SyntheticPairwiseFixture;
   /** Test-only: never passed by the entry point. */
   testRuns?: Partial<Pick<TestRunnerDeps, 'runTimeoutMs' | 'newRunId' | 'clock'>>;
+  /** Test-only: never passed by the entry point. */
+  testCases?: { newId?: () => string; limits?: { maxTotal?: number; maxPerCollection?: number } };
   /** Test-only: never passed by the entry point. `null` forces disabled; a provider overrides resolution and reports its own mode. */
   ai?: { provider?: AiProvider | null; timeoutMs?: number };
   /** Test-only: never passed by the entry point. */
@@ -84,6 +88,15 @@ export function createApp(deps: AppDeps): Express {
     outbound,
   });
   const proposals = createProposalStore();
+  const testCaseRepository = createTestCaseRepository(deps.testCases?.limits);
+  const testCases = createTestCaseService({
+    repository: testCaseRepository,
+    collections,
+    registry,
+    credentialStore,
+    now,
+    ...(deps.testCases?.newId === undefined ? {} : { newId: deps.testCases.newId }),
+  });
   const runner = createTestRunner({
     executor,
     collections,
@@ -118,6 +131,8 @@ export function createApp(deps: AppDeps): Express {
   // Same for the run route: its own 1 MB parser, because schema assertions inflate the body.
   app.use('/api', createTestRunsRouter({ runner }));
   // Export carries its own 1 MB parser too. It never executes, so it never takes the run lock.
+  // Test cases carry their own 1 MB parser as well.
+  app.use('/api', createTestCasesRouter({ testCases }));
   app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise, proposals: proposals.lookup }));
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', createHealthRouter({ config: deps.config, now, registry }));
@@ -126,7 +141,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', createCredentialsRouter({ credentialStore }));
   app.use('/api', createAuthRouter({ authManager, policy, collections, registry }));
   app.use('/api', createExecutionRouter({ executor }));
-  app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise }));
+  app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise, testCases, clock: () => performance.now(), now }));
   app.use('/api', createAiRouter({ ai }));
   for (const router of deps.extraRouters ?? []) app.use('/api', router);
   app.use('/api', notFound);

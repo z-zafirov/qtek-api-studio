@@ -177,16 +177,16 @@ export type TestRun = z.infer<typeof TestRunSchema>;
 export const CredentialRefSummarySchema = z.object({ id: z.string(), label: z.string() }).strict();
 export type CredentialRefSummary = z.infer<typeof CredentialRefSummarySchema>;
 
-const boundedRecord = z
+export const BoundedStringRecordSchema = z
   .record(z.string().min(1).max(128), z.string().max(2048))
   .refine((r) => Object.keys(r).length <= 50, 'At most 50 entries');
 
 /** W4 serializable request model: method and path are resolved from the stored operation, never from the client. */
 export const ExecuteRequestSchema = ApiRequestSchema.extend({
   collectionId: z.string(),
-  pathParams: boundedRecord,
-  queryParams: boundedRecord,
-  headers: boundedRecord.refine((r) => Object.keys(r).length <= 30, 'At most 30 headers'),
+  pathParams: BoundedStringRecordSchema,
+  queryParams: BoundedStringRecordSchema,
+  headers: BoundedStringRecordSchema.refine((r) => Object.keys(r).length <= 30, 'At most 30 headers'),
   /** Absent means `configured`. */
   authIntent: AuthIntentSchema.optional(),
   confirmStateChange: z.boolean().optional(),
