@@ -166,7 +166,7 @@ export function PreflightDialogView(props: PreflightDialogViewProps) {
       onClose={props.onClose}
       footer={
         <>
-          <button type="button" disabled={props.running} onClick={props.onClose}>
+          <button type="button" className="secondary" disabled={props.running} onClick={props.onClose}>
             Cancel
           </button>
           {footerRun}

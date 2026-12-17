@@ -109,7 +109,7 @@ export function GenerationSummary({ response, pairwiseExecuted = {}, onGenerateR
         <Stat label="Kept modified" value={summary.keptModified} />
         <Stat label="Review required" value={summary.reviewRequired} />
         <Stat label="Currently eligible" value={summary.currentlyEligible ?? 'n/a'} />
-        <Stat label="Duration" value={`${summary.durationMs} ms`} />
+        <Stat label="Duration" value={`${Math.round(summary.durationMs * 10) / 10} ms`} />
       </dl>
       <ul className="generation-categories">
         {GENERATION_CATEGORIES.map((c: TestCategory) => (

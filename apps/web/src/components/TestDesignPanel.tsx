@@ -55,9 +55,9 @@ export function TestDesignPanel(props: TestDesignPanelProps) {
     <Card title="Test Design" icon="designer" className="test-design">
       <p className="notice">Only selected cases run, one at a time. Unreviewed cases are skipped.</p>
       <div className="design-toolbar">
-        <button type="button" onClick={props.onSelectOperations}>Select API Operations</button>
+        <button type="button" className="secondary" onClick={props.onSelectOperations}>Select API Operations</button>
         <button type="button" disabled={props.onGenerate === undefined} onClick={props.onGenerate}>Generate Test Cases</button>
-        <button type="button" disabled={props.onAdd === undefined} onClick={props.onAdd}>Add Test Case</button>
+        <button type="button" className="secondary" disabled={props.onAdd === undefined} onClick={props.onAdd}>Add Test Case</button>
         <button type="button" disabled={props.onRunSelected === undefined || eligibleSelected.length === 0} onClick={props.onRunSelected}>
           {`Run Selected (${eligibleSelected.length})`}
         </button>

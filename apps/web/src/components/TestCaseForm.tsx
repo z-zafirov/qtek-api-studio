@@ -108,17 +108,17 @@ export function TestCaseForm(props: TestCaseFormProps) {
       {material && <p className="notice">{MATERIAL_CHANGE_WARNING}</p>}
       {!readOnly && (
         <>
-          <button type="button" disabled={form.saving} onClick={props.onValidate}>Check</button>
+          <button type="button" className="secondary" disabled={form.saving} onClick={props.onValidate}>Check</button>
           <button type="button" disabled={form.saving} onClick={props.onSave}>Save</button>
         </>
       )}
-      <button type="button" onClick={cancel}>{readOnly ? 'Close' : 'Cancel'}</button>
+      <button type="button" className="secondary" onClick={cancel}>{readOnly ? 'Close' : 'Cancel'}</button>
       {mode === 'edit' && (
         <>
           <button type="button" disabled={approveBlock !== undefined || form.saving || form.reviewStatus === 'approved'} title={approveBlock} onClick={props.onApprove}>Approve</button>
-          <button type="button" onClick={props.onDuplicate}>Duplicate</button>
-          <button type="button" onClick={props.onDelete}>Delete</button>
-          {form.hasGeneratedBaseline === true && <button type="button" onClick={() => setConfirm('reset')}>Reset to generated version</button>}
+          <button type="button" className="secondary" onClick={props.onDuplicate}>Duplicate</button>
+          <button type="button" className="danger" onClick={props.onDelete}>Delete</button>
+          {form.hasGeneratedBaseline === true && <button type="button" className="secondary" onClick={() => setConfirm('reset')}>Reset to generated version</button>}
         </>
       )}
     </>

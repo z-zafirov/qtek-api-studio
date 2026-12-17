@@ -50,7 +50,7 @@ export function GenerationDialogView(props: GenerationDialogViewProps) {
         onClose={props.onClose}
         footer={
           <>
-            <button type="button" onClick={props.onClose}>Cancel</button>
+            <button type="button" className="secondary" onClick={props.onClose}>Cancel</button>
             <button type="button" disabled={cannotGenerate} onClick={props.onGenerate}>Generate</button>
           </>
         }
