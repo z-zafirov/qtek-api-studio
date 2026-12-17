@@ -36,9 +36,17 @@ describe('AppShell', () => {
     for (const label of ['Overview', 'Collections', 'API Client', 'Test Designer', 'Test Runner', 'Reports', 'Playwright Export', 'Security &amp; Settings']) {
       expect(nav).toContain(`>${label}</span>`);
     }
-    expect(nav.match(/<button/g)).toHaveLength(8);
+    expect(nav.match(/<li><button/g)).toHaveLength(8);
     expect(nav).not.toContain('AI Assistant');
     expect(nav).not.toContain('role="separator"');
+  });
+  it('has one menu collapse toggle, expanded by default', () => {
+    const html = shell({ health: ok });
+    const nav = html.slice(html.indexOf('aria-label="Workspace"'), html.indexOf('</nav>'));
+    expect(nav.match(/class="sidebar-toggle"/g)).toHaveLength(1);
+    expect(nav).toContain('aria-expanded="true"');
+    expect(nav).toContain('>Collapse menu</span>');
+    expect(html).not.toContain('nav-collapsed');
   });
   it('marks exactly the active view as the current page', () => {
     const html = shell({ view: 'reports' });

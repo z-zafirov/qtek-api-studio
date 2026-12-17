@@ -462,13 +462,20 @@ ul.facts li { padding: var(--space-1) 0; border-bottom: 1px solid var(--line-2);
 .status-chips .chip { flex: 0 1 auto; min-width: 5rem; }
 .status-chips .chip:nth-child(-n+2) { flex-shrink: 0; }
 
-/* With the explorer open on a laptop screen, the sidebar collapses to icons and the table drops secondary columns. */
-@media (max-width: 1500px) {
-  .app-body.with-explorer { grid-template-columns: 56px 280px minmax(0, 1fr); }
-  .with-explorer .sidebar { padding-inline: var(--space-1); }
-  .with-explorer .sidebar-title, .with-explorer .sidebar .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .with-explorer .sidebar button { justify-content: center; padding-inline: 0; }
+/* Sidebar collapse: one toggle, same behaviour in every view. Below 1100px it is always collapsed. */
+.sidebar { display: flex; flex-direction: column; }
+.sidebar .sidebar-toggle { margin-top: var(--space-4); color: var(--muted); border-top: 1px solid var(--line); border-radius: 0; padding-top: var(--space-3); }
+.sidebar .sidebar-toggle svg { transform: rotate(180deg); transition: transform 0.15s; }
+@media (min-width: 801px) {
+  .app-body.nav-collapsed { grid-template-columns: 56px minmax(0, 1fr); }
+  .app-body.nav-collapsed.with-explorer { grid-template-columns: 56px 280px minmax(0, 1fr); }
 }
+.nav-collapsed .sidebar { padding-inline: var(--space-1); }
+.nav-collapsed .sidebar-title, .nav-collapsed .sidebar .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nav-collapsed .sidebar button { justify-content: center; padding-inline: 0; }
+.nav-collapsed .sidebar .sidebar-toggle svg { transform: none; }
+@media (prefers-reduced-motion: reduce) { .sidebar .sidebar-toggle svg { transition: none; } }
+@media (max-width: 1100px) { .sidebar .sidebar-toggle { display: none; } }
 @media (max-width: 1600px) {
   /* Category and Origin stay available as filters; the case name already carries the category for generated cases. */
   .test-case-table thead th:nth-child(5), .test-case-table thead th:nth-child(6),

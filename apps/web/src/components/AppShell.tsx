@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { HealthState } from '../api/health-client.js';
 import type { StudioView } from '../state/studio-state.js';
 import { ThemeToggle } from './ThemeToggle.js';
@@ -50,6 +50,8 @@ function Chip({ text, className }: { text: string; className?: string }) {
 }
 
 export function AppShell({ health, view, onNavigate, context, explorer, children }: AppShellProps) {
+  // One state for every view, kept in memory only (theme is the only value stored in the browser).
+  const [navCollapsed, setNavCollapsed] = useState(false);
   const backend =
     health.kind === 'ok'
       ? `Backend: OK v${health.health.version}`
@@ -80,7 +82,7 @@ export function AppShell({ health, view, onNavigate, context, explorer, children
         <span />
         <span />
       </div>
-      <div className={explorer === undefined ? 'app-body' : 'app-body with-explorer'}>
+      <div className={`app-body${explorer === undefined ? '' : ' with-explorer'}${navCollapsed ? ' nav-collapsed' : ''}`}>
         <nav className="sidebar" aria-label="Workspace">
           <p className="sidebar-title">WORKSPACE</p>
           <ul>
@@ -99,6 +101,16 @@ export function AppShell({ health, view, onNavigate, context, explorer, children
               </li>
             ))}
           </ul>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            aria-expanded={!navCollapsed}
+            title={navCollapsed ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => setNavCollapsed((c) => !c)}
+          >
+            <Icon name="chevron" size={18} />
+            <span className="nav-label">{navCollapsed ? 'Expand menu' : 'Collapse menu'}</span>
+          </button>
         </nav>
         {explorer !== undefined && <aside className="explorer-column">{explorer}</aside>}
         <main className="view" id="main">
