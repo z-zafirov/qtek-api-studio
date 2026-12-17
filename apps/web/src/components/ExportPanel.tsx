@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ExportState } from '../state/studio-state.js';
 import { copyText, downloadName, toBlobParts } from './export-download.js';
 import { Card } from './ui/Card.js';
+import { StatusBadge } from './ui/StatusBadge.js';
 
 type CopyStatus = 'idle' | 'copied' | 'failed';
 
@@ -53,14 +54,21 @@ function Result({ response }: { response: ExportPlaywrightResponse }) {
         <tbody>
           {response.cases.map((c) => (
             <tr key={c.caseId}>
-              <td>{c.caseId}</td>
+              <td>
+                {c.caseId}
+                {c.credentialRef != null && (
+                  <>
+                    <br />
+                    <small>{`Credential reference: ${c.credentialRef} (resolved outside this file)`}</small>
+                  </>
+                )}
+              </td>
               <td>
                 {c.method} {c.pathTemplate}
                 {c.intentionalFailure ? ' (CH-07 demo)' : ''}
               </td>
               <td>
-                {c.status}
-                {c.reason === undefined ? '' : ` (${c.reason})`}
+                {c.status === 'blocked' ? <StatusBadge tone="blocked">{`blocked${c.reason === undefined ? '' : ` (${c.reason})`}`}</StatusBadge> : `${c.status}${c.reason === undefined ? '' : ` (${c.reason})`}`}
               </td>
             </tr>
           ))}

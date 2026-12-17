@@ -240,7 +240,7 @@ export function runListView(res: RunListResponse): z.infer<typeof RunListViewSch
       environmentId: id(r.environmentId),
       startedAt: r.startedAt,
       finishedAt: r.finishedAt,
-      counts: countsOf(r),
+      counts: countsOf(r.counts),
     })),
   });
 }

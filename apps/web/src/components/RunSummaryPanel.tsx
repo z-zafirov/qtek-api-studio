@@ -1,8 +1,11 @@
 import type { TestRunDetail, TestRunResult } from '@studio/contracts';
-import { filterResults, formatRatio, type ResultFilter, type RunState } from '../state/studio-state.js';
+import { filterResults, formatRatio, type ReportGroupBy, type ResultFilter, type RunState } from '../state/studio-state.js';
 import { CoverageCard } from './CoverageCard.js';
+import { DesignCoverageCard } from './DesignCoverageCard.js';
+import { ReportBreakdown } from './ReportBreakdown.js';
 import { ReportKpis } from './ReportKpis.js';
 import { StackedBar } from './ui/Meter.js';
+import { StatusBadge } from './ui/StatusBadge.js';
 import { Tabs } from './ui/Tabs.js';
 import { VerdictIcon } from './VerdictIcon.js';
 
@@ -91,7 +94,14 @@ function Cases({ results }: { results: readonly TestRunResult[] }) {
         {results.map((r) => (
           <tr key={r.testCaseId}>
             <td>
-              {r.testCaseId}
+              {r.name === undefined ? r.testCaseId : `${r.name} (${r.testCaseId})`}
+              {r.origin !== undefined && (
+                <>
+                  {' '}
+                  <StatusBadge tone="neutral">{r.origin}</StatusBadge>
+                </>
+              )}
+              {r.caseRef !== undefined && <small>{` rev ${r.caseRef.revision}`}</small>}
               {r.intentionalFailure && (
                 <>
                   {' '}
@@ -124,7 +134,17 @@ function Cases({ results }: { results: readonly TestRunResult[] }) {
                 </details>
               )}
             </td>
-            <td>{reason(r)}</td>
+            <td>
+              {r.skipReason === 'blocked' && <StatusBadge tone="blocked">blocked</StatusBadge>}
+              {reason(r)}
+              {r.blockReasons !== undefined && r.blockReasons.length > 0 && (
+                <ul>
+                  {r.blockReasons.map((b) => (
+                    <li key={`${b.reason}:${b.message}`}>{b.message}</li>
+                  ))}
+                </ul>
+              )}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -136,6 +156,8 @@ export interface RunSummaryPanelProps {
   run: RunState;
   resultFilter: ResultFilter;
   onResultFilterChange: (filter: ResultFilter) => void;
+  groupBy: ReportGroupBy;
+  onGroupByChange: (groupBy: ReportGroupBy) => void;
 }
 
 const FILTERS: { id: ResultFilter; label: string }[] = [
@@ -144,9 +166,10 @@ const FILTERS: { id: ResultFilter; label: string }[] = [
   { id: 'failed', label: 'Failed' },
   { id: 'error', label: 'Error' },
   { id: 'skipped', label: 'Skipped' },
+  { id: 'blocked', label: 'Blocked' },
 ];
 
-function Report({ run, resultFilter, onResultFilterChange }: { run: TestRunDetail } & Omit<RunSummaryPanelProps, 'run'>) {
+function Report({ run, resultFilter, onResultFilterChange, groupBy, onGroupByChange }: { run: TestRunDetail } & Omit<RunSummaryPanelProps, 'run'>) {
   const { report } = run;
   const { counts } = report;
   const rows = filterResults(run.results, resultFilter);
@@ -169,7 +192,29 @@ function Report({ run, resultFilter, onResultFilterChange }: { run: TestRunDetai
           { key: 'skipped', label: 'Skipped', count: counts.skipped, tone: 'skip' },
         ]}
       />
+      {report.selection !== undefined && <p>{`Requested ${report.selection.requestedCases} cases · ${report.selection.selectedOperations} operations selected`}</p>}
       <CoverageCard coverage={report.operationCoverage} />
+      <p className="muted">Generation never counts as execution coverage</p>
+      {report.design !== undefined && <DesignCoverageCard design={report.design} />}
+      {report.blockReasons !== undefined && report.blockReasons.length > 0 && (
+        <table className="test-table">
+          <thead>
+            <tr>
+              <th>Block reason</th>
+              <th>Cases</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.blockReasons.map((b) => (
+              <tr key={b.reason}>
+                <td>{b.reason}</td>
+                <td>{b.count}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <ReportBreakdown report={report} groupBy={groupBy} onGroupByChange={onGroupByChange} />
       <details className="metrics-detail" open>
         <summary>All metrics</summary>
         <Counts run={run} />
@@ -187,7 +232,7 @@ function Report({ run, resultFilter, onResultFilterChange }: { run: TestRunDetai
   );
 }
 
-export function RunSummaryPanel({ run, resultFilter, onResultFilterChange }: RunSummaryPanelProps) {
+export function RunSummaryPanel({ run, resultFilter, onResultFilterChange, groupBy, onGroupByChange }: RunSummaryPanelProps) {
   return (
     <section className="card run-summary">
       <div className="card-body">
@@ -199,7 +244,7 @@ export function RunSummaryPanel({ run, resultFilter, onResultFilterChange }: Run
             <strong>{run.error.code}</strong>: {run.error.message}
           </div>
         )}
-        {run.kind === 'result' && <Report run={run.run} resultFilter={resultFilter} onResultFilterChange={onResultFilterChange} />}
+        {run.kind === 'result' && <Report run={run.run} resultFilter={resultFilter} onResultFilterChange={onResultFilterChange} groupBy={groupBy} onGroupByChange={onGroupByChange} />}
       </div>
     </section>
   );

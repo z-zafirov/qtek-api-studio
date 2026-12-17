@@ -30,4 +30,9 @@ describe('SecurityPanel', () => {
     expect(html).toContain('In-app AI: none. Claude Code connects through the MCP server (docs/claude-code-mcp.md).');
     expect(html).not.toContain('AI mode');
   });
+  it('renders AuthManagerPanel slot', () => {
+    const html = renderToStaticMarkup(<SecurityPanel environments={[]} credentials={[]} health={{ kind: 'loading' }} authSlot={<div id="auth-slot">Authentication</div>} />);
+    expect(html).toContain('id="auth-slot"');
+    expect(renderToStaticMarkup(<SecurityPanel environments={[]} credentials={[]} health={{ kind: 'loading' }} />)).not.toContain('auth-slot');
+  });
 });

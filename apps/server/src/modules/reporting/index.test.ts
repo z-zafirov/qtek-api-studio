@@ -152,3 +152,84 @@ describe('buildReport', () => {
     expect(report.counts.failed).toBe(1);
   });
 });
+
+describe('buildReport stored-run breakdowns', () => {
+  const blockedResult = (operationId: string, reason: 'no-assertions' | 'not-approved' = 'not-approved', over: Partial<TestRunResult> = {}): TestRunResult =>
+    result({ verdict: 'skipped', skipReason: 'blocked', operationId, blockReasons: [{ reason, message: 'm' }], ...over });
+  const tagged = {
+    ...collection,
+    operations: operations.map((op, i) => ({ ...op, tags: [['pay', 'core'], [], ['pay']][i] ?? [] })),
+  };
+
+  it('blocked is a subset of skipped and excluded from pass rate', () => {
+    const report = buildReport(input([withResponse('passed'), blockedResult('b'), result({ verdict: 'skipped', skipReason: 'not-reviewed' })]));
+    expect(report.counts).toEqual({ passed: 1, failed: 0, errors: 0, skipped: 2, total: 3, blocked: 1 });
+    expect(report.passRate).toEqual({ numerator: 1, denominator: 1, value: 1 });
+  });
+  it('coverage ignores blocked and generated-only operations', () => {
+    const report = buildReport(
+      input([withResponse('passed', 'a'), blockedResult('b')], {
+        design: { operationsWithCases: ['a', 'b', 'c'], operationsWithGeneratedCases: ['c'], storedCases: { generated: 3, manual: 0, modified: 0 } },
+      }),
+    );
+    expect(report.operationCoverage.executedOperationIds).toEqual(['a']);
+    expect(report.operationCoverage.executed).toBe(1);
+  });
+  it('groups by origin, method, tag, category, operation with consistent totals', () => {
+    const rows = [
+      withResponse('passed', 'a', { origin: 'generated' }),
+      withResponse('failed', 'a', { origin: 'manual', category: 'negative' }),
+      blockedResult('b', 'not-approved', { origin: 'generated' }),
+      withResponse('passed', 'c'),
+    ];
+    const report = buildReport(input(rows, { collection: tagged }));
+    const sum = (g: { total: number }[] | undefined): number => (g ?? []).reduce((t, r) => t + r.total, 0);
+    expect(report.byOrigin?.map((r) => r.key)).toEqual(['generated', 'legacy', 'manual']);
+    expect(sum(report.byOrigin)).toBe(4);
+    expect(sum(report.byMethod)).toBe(4);
+    expect(sum(report.byCategory)).toBe(4);
+    expect(sum(report.byOperation)).toBe(4);
+    const tags = Object.fromEntries((report.byTag ?? []).map((r) => [r.key, r.total]));
+    expect(tags).toEqual({ pay: 3, core: 2, '(untagged)': 1 });
+    const opA = report.byOperation?.find((r) => r.operationId === 'a');
+    expect(opA).toMatchObject({ total: 2, passed: 1, failed: 1, passRate: 0.5, executed: true, tags: ['pay', 'core'], path: '/a' });
+    const opB = report.byOperation?.find((r) => r.operationId === 'b');
+    expect(opB).toMatchObject({ blocked: 1, skipped: 1, passRate: null, executed: false });
+  });
+  it('blockReasons counted', () => {
+    const report = buildReport(input([blockedResult('a'), blockedResult('b'), blockedResult('c', 'no-assertions')]));
+    expect(report.blockReasons).toEqual([
+      { reason: 'no-assertions', count: 1 },
+      { reason: 'not-approved', count: 2 },
+    ]);
+  });
+  it('selection uses requested when given, else the result count', () => {
+    const rows = [withResponse('passed', 'a'), withResponse('passed', 'a')];
+    expect(buildReport(input(rows)).selection).toEqual({ requestedCases: 2, selectedOperations: 1 });
+    expect(buildReport(input(rows, { requested: 5 })).selection).toEqual({ requestedCases: 5, selectedOperations: 1 });
+  });
+  it('design figure never changes operationCoverage', () => {
+    const rows = [withResponse('passed', 'a')];
+    const plain = buildReport(input(rows));
+    const withDesign = buildReport(
+      input(rows, { design: { operationsWithCases: ['a', 'b'], operationsWithGeneratedCases: ['b'], storedCases: { generated: 2, manual: 1, modified: 0 } } }),
+    );
+    expect(withDesign.operationCoverage).toEqual(plain.operationCoverage);
+    expect(withDesign.design).toEqual({
+      operationsWithCases: 2,
+      operationsWithGeneratedCases: 1,
+      storedCases: { generated: 2, manual: 1, modified: 0 },
+      imported: 3,
+      scope: 'design-only-not-execution',
+      scopeLabel: 'Operations with stored test cases (design only; not execution coverage)',
+    });
+    expect(plain.design).toBeUndefined();
+  });
+  it('legacy input without snapshots yields the old fields identical', () => {
+    const report = buildReport(input(mixed()));
+    expect(report.counts).toEqual({ passed: 2, failed: 1, errors: 1, skipped: 3, total: 7 });
+    expect(report.passRate).toEqual({ numerator: 2, denominator: 4, value: 0.5 });
+    expect(report.operationCoverage.executedOperationIds).toEqual(['a']);
+    expect(report.byOrigin).toEqual([expect.objectContaining({ key: 'legacy', total: 7 })]);
+  });
+});

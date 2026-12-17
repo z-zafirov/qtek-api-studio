@@ -1,6 +1,7 @@
 import {
   RUN_TIMEOUT_MS,
   RunEvidenceSchema,
+  type BlockDetail,
   type ExecutionResult,
   type RunEvidence,
   type SkipReason,
@@ -9,19 +10,20 @@ import {
 import { AppError } from '../../http/errors.js';
 import { runAssertions } from '../assertions/index.js';
 import { redactJson } from '../security/redact.js';
-import type { PreparedCase } from './prepare.js';
+import type { RunnableCase } from './stored.js';
 
 export type CaseOutcome =
   | { kind: 'result'; result: ExecutionResult }
   | { kind: 'refused'; error: unknown }
   | { kind: 'timed-out' }
-  | { kind: 'not-run'; reason: SkipReason };
+  | { kind: 'not-run'; reason: Exclude<SkipReason, 'blocked'> }
+  | { kind: 'blocked'; reasons: BlockDetail[] };
 
 const MAX_MESSAGE = 500;
 /** Never copied into evidence, even if an executor ever let one through. */
 const UNSAFE_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie']);
 
-const NOT_RUN_MESSAGES: Record<SkipReason, (runTimeoutMs: number) => string> = {
+const NOT_RUN_MESSAGES: Record<Exclude<SkipReason, 'blocked'>, (runTimeoutMs: number) => string> = {
   'not-reviewed': () => 'Case needs review and was not marked reviewed',
   'no-assertions': () => 'Case has no assertions; a pass cannot be claimed without evidence',
   'unsupported-serialization': () => 'Case uses an unsupported parameter serialization',
@@ -47,7 +49,7 @@ function toEvidence(result: ExecutionResult): RunEvidence {
 }
 
 /** Pure and total: one verdict per prepared case. Pre-execution skips never reach this with a `result`. */
-export function classifyCase(item: PreparedCase, outcome: CaseOutcome, measuredMs: number, runTimeoutMs = RUN_TIMEOUT_MS): TestRunResult {
+export function classifyCase(item: RunnableCase, outcome: CaseOutcome, measuredMs: number, runTimeoutMs = RUN_TIMEOUT_MS): TestRunResult {
   const base = {
     testCaseId: item.testCase.id,
     operationId: item.testCase.operationId,
@@ -56,10 +58,33 @@ export function classifyCase(item: PreparedCase, outcome: CaseOutcome, measuredM
     path: item.operation.path,
     reviewed: item.reviewed,
     intentionalFailure: item.intentionalFailure,
+    ...(item.snapshot === undefined
+      ? item.ref === undefined
+        ? { origin: 'legacy' as const }
+        : { caseRef: { ...item.ref }, ...(item.name === undefined ? {} : { name: item.name }), ...(item.origin === undefined ? {} : { origin: item.origin }) }
+      : {
+          caseRef: { ...item.snapshot.ref },
+          name: item.snapshot.name,
+          origin: item.snapshot.origin,
+          stateChanging: item.operation.method !== 'GET' && item.operation.method !== 'HEAD' && item.operation.method !== 'OPTIONS',
+        }),
   };
   const message = (text: string): { message: string } => ({ message: text.slice(0, MAX_MESSAGE) });
 
+  const blocked = (reasons: BlockDetail[], extra: { errorCode?: AppError['code']; durationMs: number }): TestRunResult => ({
+    ...base,
+    verdict: 'skipped',
+    skipReason: 'blocked',
+    blockReasons: reasons.slice(0, 20),
+    ...message(`Blocked: ${reasons[0]?.message ?? 'not eligible to run'}`),
+    ...(extra.errorCode === undefined ? {} : { errorCode: extra.errorCode }),
+    durationMs: extra.durationMs,
+    assertionResults: [],
+  });
+
   switch (outcome.kind) {
+    case 'blocked':
+      return blocked(outcome.reasons, { durationMs: 0 });
     case 'not-run':
       return { ...base, verdict: 'skipped', skipReason: outcome.reason, ...message(NOT_RUN_MESSAGES[outcome.reason](runTimeoutMs)), durationMs: 0, assertionResults: [] };
     case 'timed-out':
@@ -75,6 +100,9 @@ export function classifyCase(item: PreparedCase, outcome: CaseOutcome, measuredM
       const { error } = outcome;
       if (!(error instanceof AppError)) {
         return { ...base, verdict: 'error', errorCode: 'INTERNAL_ERROR', ...message('Unexpected runner error'), durationMs: measuredMs, assertionResults: [] };
+      }
+      if (error.reason !== undefined) {
+        return blocked([{ reason: error.reason, message: error.message.slice(0, 300) }], { errorCode: error.code, durationMs: 0 });
       }
       if (error.code === 'UNSUPPORTED_SERIALIZATION') {
         return { ...base, verdict: 'skipped', skipReason: 'unsupported-serialization', ...message(error.message), durationMs: measuredMs, assertionResults: [] };

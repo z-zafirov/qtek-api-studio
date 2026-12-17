@@ -23,10 +23,6 @@ export function createRunStore(max = MAX_STORED_RUNS): RunStore {
       return saved;
     },
     get: (id) => repo.get(id),
-    list: () =>
-      [...order].reverse().flatMap((id) => {
-        const run = repo.get(id);
-        return run === undefined ? [] : [run];
-      }),
+    list: () => [...order].reverse().flatMap((id) => repo.get(id) ?? []),
   };
 }

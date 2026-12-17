@@ -124,8 +124,8 @@ describe('list views', () => {
     expect(EnvironmentListViewSchema.parse(view)).toEqual(view);
   });
   it('runListView renames id to runId and groups counts, keeping the order', () => {
-    const summary = { status: 'completed', collectionId: 'c', environmentId: 'e', startedAt: '2026-12-16T00:00:00.000Z', finishedAt: '2026-12-16T00:00:01.000Z', passed: 1, failed: 2, errors: 3, skipped: 4 } as const;
-    const view = runListView({ runs: [{ ...summary, id: 'run_bbbbbbbbbbbbbbbb' }, { ...summary, id: 'run_aaaaaaaaaaaaaaaa' }] });
+    const summary = { status: 'completed', collectionId: 'c', environmentId: 'e', startedAt: '2026-12-16T00:00:00.000Z', finishedAt: '2026-12-16T00:00:01.000Z', counts: { passed: 1, failed: 2, errors: 3, skipped: 4, total: 10 }, passRate: { numerator: 1, denominator: 3, value: 1 / 3 } } as const;
+    const view = runListView({ runs: [{ ...summary, id: 'run_bbbbbbbbbbbbbbbb' }, { ...summary, id: 'run_aaaaaaaaaaaaaaaa' }], storage: 'in-memory' });
     expect(view.runs.map((r) => r.runId)).toEqual(['run_bbbbbbbbbbbbbbbb', 'run_aaaaaaaaaaaaaaaa']);
     expect(view.runs[0]?.counts).toEqual({ passed: 1, failed: 2, errors: 3, skipped: 4 });
     expect(RunListViewSchema.parse(view)).toEqual(view);

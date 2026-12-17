@@ -112,6 +112,7 @@ export function ResponseViewer({ execution, responseTab, onResponseTabChange }: 
       {execution.kind === 'error' && (
         <div className="error" role="alert">
           <strong>{execution.error.code}</strong>: {execution.error.message}
+          {execution.error.reason !== undefined && <p>Blocked by policy ({execution.error.reason})</p>}
           {execution.error.details !== undefined && (
             <ul>
               {execution.error.details.map((d) => (

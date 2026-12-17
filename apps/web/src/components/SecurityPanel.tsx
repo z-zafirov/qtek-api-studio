@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { CredentialRefSummary, EnvironmentSummary } from '@studio/contracts';
 import type { HealthState } from '../api/health-client.js';
 import { Card } from './ui/Card.js';
@@ -6,11 +7,14 @@ export interface SecurityPanelProps {
   environments: readonly EnvironmentSummary[];
   credentials: readonly CredentialRefSummary[];
   health: HealthState | { kind: 'loading' };
+  /** The Authentication card; App passes it so this panel stays free of auth state. */
+  authSlot?: ReactNode;
 }
 
-export function SecurityPanel({ environments, credentials, health }: SecurityPanelProps) {
+export function SecurityPanel({ environments, credentials, health, authSlot }: SecurityPanelProps) {
   return (
     <>
+      {authSlot}
       <Card title="Environments" icon="security">
         <table className="test-table">
           <thead>

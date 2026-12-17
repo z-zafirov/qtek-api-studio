@@ -15,6 +15,8 @@ export interface OverviewPanelProps {
   run: RunState;
   importSlot: ReactNode;
   importWarnings?: number;
+  /** Stored-case counts by origin from the suite list; absent until the list has loaded. */
+  designed?: { generated: number; manual: number; modified: number };
   onNavigate: (view: StudioView) => void;
 }
 
@@ -29,6 +31,10 @@ function Workflow({ done }: { done: number }) {
       ))}
     </ol>
   );
+}
+
+function Designed({ counts }: { counts: NonNullable<OverviewPanelProps['designed']> }) {
+  return <p className="muted">{`Stored cases (designed): ${counts.generated} generated · ${counts.manual} manual · ${counts.modified} modified`}</p>;
 }
 
 function ImportWarnings({ count, onNavigate }: { count: number; onNavigate: OverviewPanelProps['onNavigate'] }) {
@@ -78,7 +84,7 @@ function Execution({ run, collection, onNavigate }: { run: TestRunDetail; collec
   );
 }
 
-export function OverviewPanel({ collection, run, importSlot, importWarnings = 0, onNavigate }: OverviewPanelProps) {
+export function OverviewPanel({ collection, run, importSlot, importWarnings = 0, designed, onNavigate }: OverviewPanelProps) {
   if (collection === undefined) {
     return (
       <>
@@ -96,6 +102,7 @@ export function OverviewPanel({ collection, run, importSlot, importWarnings = 0,
       <>
         <ImportWarnings count={importWarnings} onNavigate={onNavigate} />
         <Execution run={run.run} collection={collection} onNavigate={onNavigate} />
+        {designed !== undefined && <Designed counts={designed} />}
       </>
     );
   }
@@ -103,6 +110,7 @@ export function OverviewPanel({ collection, run, importSlot, importWarnings = 0,
     <>
       <ImportWarnings count={importWarnings} onNavigate={onNavigate} />
       <CollectionSummaryCard collection={collection} />
+      {designed !== undefined && <Designed counts={designed} />}
       <Workflow done={1} />
       {run.kind === 'loading' && <p className="spinner">Running…</p>}
       {run.kind === 'error' && (

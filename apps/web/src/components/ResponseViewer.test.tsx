@@ -68,4 +68,10 @@ describe('ResponseViewer', () => {
     expect(tabContent(result.result, 'pretty')).toBe('{\n  "a": 1\n}');
     expect(tabContent(result.result, 'headers')).toBe('content-type: application/json\nx-a: 1');
   });
+  it('error with reason shows policy block line', () => {
+    const html = render({ kind: 'error', error: { code: 'POLICY_BLOCKED', message: 'Blocked', reason: 'confirmation-required' } });
+    expect(html).toContain('POLICY_BLOCKED');
+    expect(html).toContain('Blocked by policy (confirmation-required)');
+    expect(render({ kind: 'error', error: { code: 'X', message: 'm' } })).not.toContain('Blocked by policy');
+  });
 });

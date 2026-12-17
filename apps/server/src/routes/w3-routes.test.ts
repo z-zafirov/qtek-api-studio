@@ -128,14 +128,14 @@ describe('POST /api/tests/run (FALLBACK)', () => {
 describe('GET /api/runs', () => {
   it('is empty on a fresh Studio, then lists summaries newest first', async () => {
     const fresh = await startTestServer(createApp({ config, registry: [], specSources: [] }));
-    expect(await (await fetch(`${fresh.baseUrl}/api/runs`)).json()).toEqual({ runs: [] });
+    expect(await (await fetch(`${fresh.baseUrl}/api/runs`)).json()).toEqual({ runs: [], storage: 'in-memory' });
     await fresh.close();
     const first = TestRunDetailSchema.parse(await (await post('/tests/run', runBody([cases.listStations]))).json());
     const second = TestRunDetailSchema.parse(await (await post('/tests/run', runBody([cases.listSessions]))).json());
     const list = RunListResponseSchema.parse(await (await fetch(`${studio.baseUrl}/api/runs`)).json());
     expect(list.runs.slice(0, 2).map((r) => r.id)).toEqual([second.id, first.id]);
     expect(Object.keys(list.runs[0] ?? {}).sort()).toEqual(
-      ['collectionId', 'environmentId', 'errors', 'failed', 'finishedAt', 'id', 'passed', 'skipped', 'startedAt', 'status'],
+      ['collectionId', 'counts', 'environmentId', 'finishedAt', 'id', 'passRate', 'startedAt', 'status'],
     );
   });
 });

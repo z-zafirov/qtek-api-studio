@@ -7,6 +7,7 @@ import {
   type ApiOperation,
   type ApiRequest,
   type Assertion,
+  type BaselineData,
   type DesignWarning,
   type GenerateTestsResponse,
   type PairwiseReport,
@@ -29,6 +30,8 @@ export interface DesignInput {
   categories: readonly TestCategory[];
   environment: TargetConfig;
   syntheticPairwise: SyntheticPairwiseFixture;
+  /** Approved values for required path, query and header slots the spec leaves unresolved. */
+  baselineData?: BaselineData | undefined;
 }
 
 type Location = 'path' | 'query' | 'header';
@@ -152,6 +155,7 @@ export function designTests(input: DesignInput): GenerateTestsResponse {
   // Inputs and the positive baseline: only required inputs are set, nothing is invented.
   const slots: Slot[] = [];
   const baseline: Baseline = { pathParams: {}, queryParams: {}, headers: {}, reasons: new Map() };
+  const usedBaseline = new Set<string>();
   for (const param of operation.parameters) {
     if (param.in === 'cookie' || !param.serialization.supported) {
       warnings.add({ code: 'unsupported-serialization', message: `parameter ${param.name} cannot be generated (unsupported serialization or location)`, path: `${param.in}.${param.name}` });
@@ -170,6 +174,16 @@ export function designTests(input: DesignInput): GenerateTestsResponse {
     if (!slot.required) continue;
     const found = baselineValue(param);
     if (!found.found || !isScalar(found.value)) {
+      const supplied = input.baselineData?.[RECORD[location]]?.[param.name];
+      if (supplied !== undefined) {
+        baseline[RECORD[location]][param.name] = supplied;
+        usedBaseline.add(slot.path);
+        if (!satisfies(supplied, slot.constraints)) {
+          baseline.reasons.set(slot.path, `the approved baseline value of ${slot.path} violates its own constraints`);
+          warnings.add({ code: 'missing-value', message: `the approved baseline value of ${slot.path} violates its constraints`, path: slot.path });
+        }
+        continue;
+      }
       baseline[RECORD[location]][param.name] = '';
       baseline.reasons.set(slot.path, `required ${slot.path} has no example, default or enum value`);
       warnings.add({ code: 'missing-value', message: `no example, default or enum value for required ${slot.path}`, path: slot.path });
@@ -179,6 +193,17 @@ export function designTests(input: DesignInput): GenerateTestsResponse {
         baseline.reasons.set(slot.path, `the ${found.source} value of ${slot.path} violates its own constraints`);
         warnings.add({ code: 'missing-value', message: `the ${found.source} value of ${slot.path} violates its constraints`, path: slot.path });
       }
+    }
+  }
+
+  // Supplied baseline values only fill unresolved required slots; anything else is ignored and reported.
+  for (const [field, location] of [['pathParams', 'path'], ['queryParams', 'query'], ['headers', 'header']] as const) {
+    for (const name of Object.keys(input.baselineData?.[field] ?? {}).sort()) {
+      const path = `${location}.${name}`;
+      if (usedBaseline.has(path)) continue;
+      const slot = slots.find((s) => s.path === path);
+      const why = slot === undefined ? 'no such supported parameter is declared' : slot.required ? 'the spec already documents a value' : 'the parameter is not required';
+      warnings.add({ code: 'missing-value', message: `baseline data for ${path} ignored: ${why}`, path });
     }
   }
 
@@ -258,7 +283,8 @@ export function designTests(input: DesignInput): GenerateTestsResponse {
     const reasons = [...baseline.reasons].filter(([key]) => !changed.includes(key)).map(([, reason]) => reason);
     if (expected.reason !== undefined) reasons.push(expected.reason);
     if (operation.requiresAuth) reasons.push(AUTH_REASON);
-    const rationale = [describe, expected.source, category === 'positive' || category === 'pairwise' ? 'values from example/default/enum' : undefined, ...reasons.map((r) => `needs review: ${r}`)]
+    const fromSpec = category === 'positive' || category === 'pairwise';
+    const rationale = [describe, expected.source, fromSpec ? 'values from example/default/enum' : undefined, fromSpec && usedBaseline.size > 0 ? 'values from approved baseline data' : undefined, ...reasons.map((r) => `needs review: ${r}`)]
       .filter((p): p is string => p !== undefined)
       .join('; ');
     reviewReasons.set(id, reasons);

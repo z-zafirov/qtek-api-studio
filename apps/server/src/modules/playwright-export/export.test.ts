@@ -1,4 +1,4 @@
-import type { ApiCollection, ApiOperation, Assertion, ExecutionResult, TargetConfig, TestCase } from '@studio/contracts';
+import type { ApiCollection, ApiOperation, Assertion, AuthIntent, ExecutionResult, StoredTestCase, TargetConfig, TestCase, TestCaseRef } from '@studio/contracts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -6,14 +6,16 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runGeneratedSuite, type HarnessResult } from '../../test-utils/playwright-export-harness.js';
+import { AppError } from '../../http/errors.js';
 import { runAssertions } from '../assertions/index.js';
 import { buildTargetUrl } from '../execution/request-plan.js';
 import { createRequestExecutor } from '../execution/index.js';
 import { createInMemoryCredentialStore } from '../security/credentials.js';
+import type { AuthManager } from '../security/auth-manager.js';
 import { createAuthorizationPolicy } from '../security/authorization-policy.js';
 import { buildExecutionRegistry } from '../security/targets.js';
 import type { PreparedCase, PreparedRun } from '../test-runs/prepare.js';
-import { approvedEnvironments } from './index.js';
+import { approvedEnvironments, exportStored, type ExportAuthDeps, type StoredExportSource } from './index.js';
 import { planCases, type CasePlan } from './plan.js';
 import { renderSuite } from './render.js';
 
@@ -337,7 +339,7 @@ describe('targets and refusals', () => {
       intentionalFailure: false,
       requiresAuth: false,
       assertions: [{ type: 'status', mode: 'checked' }],
-      spec: { method: 'GET', pathAndQuery, requiresAuth: false, headers: {}, assertions: [{ type: 'status', expected: 200 }] },
+      spec: { method: 'GET', pathAndQuery, auth: 'none', headers: {}, assertions: [{ type: 'status', expected: 200 }] },
     };
     const source = renderSuite({ header: { environmentId: 'test', verification: 'synthetic-fallback' }, runtime: { approved: approvedFor([target()]), defaultEnvironmentId: 'test' }, cases: [plan] });
     const [result] = await run(source);
@@ -534,5 +536,222 @@ describe('plan coverage', () => {
     const { cases, warnings } = build([item(op(), [{ type: 'json-equals', path: '/a', expected }])]);
     expect(cases[0]).toMatchObject({ status: 'blocked', reason: 'unserializable' });
     expect(warnings[0]).toContain('unserializable');
+  });
+});
+
+describe('stored suites', () => {
+  const bearerCollection = (names: string[] = ['Bearer']): ApiCollection =>
+    ({
+      id: 'col_test',
+      title: 'Demo',
+      version: '1',
+      securitySchemes: names.map((name) => ({ name, type: 'http', scheme: name.toLowerCase() })),
+    }) as unknown as ApiCollection;
+  const secured = (id: string, scheme = 'Bearer'): ApiOperation =>
+    op({ id, requiresAuth: true, security: [{ schemes: [{ name: scheme, scopes: [] }] }] } as Partial<ApiOperation>);
+  let seq = 0;
+  const stored = (operation: ApiOperation, over: Partial<StoredTestCase> & { authIntent?: AuthIntent } = {}): StoredTestCase => {
+    seq += 1;
+    return {
+      id: `tcr_${seq.toString(16).padStart(16, '0')}`,
+      operationId: operation.id,
+      category: 'positive',
+      request: { operationId: operation.id, environmentId: 'test', pathParams: {}, queryParams: {}, headers: {} },
+      assertions: [status()],
+      requiresReview: true,
+      rationale: '',
+      collectionId: 'col_test',
+      name: `Case ${seq}`,
+      description: '',
+      notes: '',
+      origin: 'manual',
+      generation: null,
+      duplicatedFrom: null,
+      authIntent: 'configured',
+      preconditions: [],
+      reviewStatus: 'approved',
+      revision: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      approvedAt: null,
+      approvedRevision: null,
+      modified: false,
+      hasGeneratedBaseline: false,
+      validation: { valid: true, draft: false, issues: [] },
+      ...over,
+    } as StoredTestCase;
+  };
+  const source = (cases: StoredTestCase[]): StoredExportSource => ({
+    getRevision: (ref: TestCaseRef) => cases.find((c) => c.id === ref.id && c.revision === ref.revision),
+    get: (id: string) => {
+      const hit = cases.find((c) => c.id === id);
+      if (hit === undefined) throw new AppError(404, 'NOT_FOUND', 'not found');
+      return hit;
+    },
+  });
+  const profiles = [
+    { id: 'prof-a', label: 'A', kind: 'static-bearer', scheme: 'bearer', environmentId: 'test' },
+    { id: 'prof-b', label: 'B', kind: 'static-basic', scheme: 'basic', environmentId: 'test' },
+    { id: 'ref-main', label: 'M', kind: 'static-bearer', scheme: 'bearer', environmentId: 'test' },
+  ] as ReturnType<AuthManager['profiles']>;
+  const authzFor = (operations: ApiOperation[], permit = true): ExportAuthDeps => ({
+    policy: createAuthorizationPolicy(
+      permit
+        ? [
+            {
+              id: 'rule-1',
+              environmentId: 'test',
+              api: { title: 'Demo', version: '1' },
+              note: 'test',
+              operations: operations.map((o) => ({ method: o.method, path: o.path })),
+              credentialRefs: ['prof-a', 'prof-b', 'ref-main'],
+            },
+          ]
+        : [],
+    ),
+    auth: {
+      profiles: () => profiles,
+      isTokenOperation: () => false,
+      resolve: (_ref, binding) => ({ ok: true, scheme: binding.scheme, headerValue: 'X', secrets: [] }),
+    },
+  });
+  const exportOf = (cases: StoredTestCase[], operations: ApiOperation[], collectionOver?: ApiCollection, refs?: TestCaseRef[], permit = true) => {
+    const col = { ...(collectionOver ?? collection), title: 'Demo', version: '1', id: 'col_test', operations } as ApiCollection;
+    return exportStored(
+      { collectionId: 'col_test', environmentId: 'test', refs: refs ?? cases.map((c) => ({ id: c.id, revision: c.revision })) },
+      { collection: col, registry: [target()], testCases: source(cases), authz: authzFor(operations, permit) },
+    );
+  };
+  const withRef = (credentialRef?: string): Partial<StoredTestCase> => ({
+    request: { operationId: 'x', environmentId: 'test', pathParams: {}, queryParams: {}, headers: {}, ...(credentialRef === undefined ? {} : { credentialRef }) },
+  });
+  const SYNTH = ['Bearer ', 'qtek-synthetic-', 'invalid-export'].join('');
+
+  it('manual and modified cases export with current assertions', async () => {
+    const o = op();
+    const manual = stored(o, { assertions: [status(200)] });
+    const edited = stored(o, { origin: 'generated', modified: true, assertions: [status(201)] });
+    const out = exportOf([manual, edited], [o]);
+    expect(out.cases.map((c) => [c.status, c.origin])).toEqual([['exported', 'manual'], ['exported', 'modified']]);
+    expect(out.cases[1]?.caseRef).toEqual({ id: edited.id, revision: 1 });
+    handler = jsonReply('{"ok":true}', 200);
+    expect((await run(out.source)).map((r) => r.verdict)).toEqual(['passed', 'failed']);
+  });
+
+  it('multi-operation suite keeps per-op assertions', async () => {
+    const a = op({ id: 'opA', path: '/a' });
+    const b = op({ id: 'opB', path: '/b' });
+    const out = exportOf([stored(a, { assertions: [status(200)] }), stored(b, { assertions: [status(404)] })], [a, b]);
+    handler = (req, res) => jsonReply('{}', req.url === '/a' ? 200 : 404)(req, res);
+    expect((await run(out.source)).map((r) => r.verdict)).toEqual(['passed', 'passed']);
+  });
+
+  it('state-changing case is blocked, never rendered as a request', async () => {
+    const o = op({ method: 'DELETE', path: '/del' });
+    const out = exportOf([stored(o)], [o]);
+    expect(out.cases[0]).toMatchObject({ status: 'blocked', reason: 'state-changing' });
+    expect(out.source).not.toContain('"pathAndQuery":"/del"');
+    const [result] = await run(out.source);
+    expect(result?.verdict).toBe('error');
+    expect(hits).toHaveLength(0);
+  });
+
+  it('unresolved variable blocked', () => {
+    const o = op({ parameters: [param('q', 'query')] });
+    const c = stored(o, { request: { operationId: o.id, environmentId: 'test', pathParams: {}, queryParams: { q: '{{id}}' }, headers: {} } });
+    expect(exportOf([c], [o]).cases[0]).toMatchObject({ status: 'blocked', reason: 'unresolved-variable' });
+  });
+
+  it('intent none never reads STUDIO_BEARER_TOKEN', async () => {
+    const o = secured('opS');
+    const out = exportOf([stored(o, { authIntent: 'none' })], [o], bearerCollection());
+    expect(out.setup.envVars.map((v) => v.name)).toEqual(['STUDIO_ENVIRONMENT_ID']);
+    const [result] = await run(out.source);
+    expect(result?.verdict).toBe('passed');
+    expect(hits[0]?.headers['authorization']).toBeUndefined();
+  });
+
+  it('synthetic-invalid uses the fixed literal', async () => {
+    const o = secured('opS');
+    const out = exportOf([stored(o, { authIntent: 'synthetic-invalid' })], [o], bearerCollection());
+    expect(out.setup.envVars.map((v) => v.name)).not.toContain('STUDIO_BEARER_TOKEN');
+    await run(out.source);
+    expect(hits[0]?.headers['authorization']).toBe(SYNTH);
+  });
+
+  it('configured intent needs a bearer alternative and the token', async () => {
+    const o = secured('opS');
+    const ok = exportOf([stored(o, withRef('prof-a'))], [o], bearerCollection());
+    expect(ok.setup.envVars.find((v) => v.name === 'STUDIO_BEARER_TOKEN')?.required).toBe(true);
+    await run(ok.source, { STUDIO_BEARER_TOKEN: token });
+    expect(hits[0]?.headers['authorization']).toBe(`Bearer ${token}`);
+    const basic = secured('opB', 'Basic');
+    expect(exportOf([stored(basic, withRef('prof-b'))], [basic], bearerCollection(['Basic'])).cases[0]).toMatchObject({ status: 'blocked', reason: 'auth-unsupported' });
+  });
+
+  it('configured case with no credential selected is blocked like the run, not sent as bearer', () => {
+    const o = secured('opS');
+    const out = exportOf([stored(o, withRef())], [o], bearerCollection());
+    expect(out.cases[0]).toMatchObject({ status: 'blocked', reason: 'invalid-request' });
+    expect(out.source).not.toContain('\\"auth\\":\\"bearer\\"');
+    expect(out.setup.envVars.map((v) => v.name)).not.toContain('STUDIO_BEARER_TOKEN');
+  });
+
+  it('a basic profile on a Basic+Bearer operation is auth-unsupported, not a bearer request', () => {
+    const o = op({
+      id: 'opM',
+      requiresAuth: true,
+      security: [{ schemes: [{ name: 'Basic', scopes: [] }] }, { schemes: [{ name: 'Bearer', scopes: [] }] }],
+    } as Partial<ApiOperation>);
+    const col = { ...bearerCollection(['Basic', 'Bearer']) };
+    expect(exportOf([stored(o, withRef('prof-b'))], [o], col).cases[0]).toMatchObject({ status: 'blocked', reason: 'auth-unsupported' });
+    expect(exportOf([stored(o, withRef('prof-b'))], [o], col).source).not.toContain('\\"auth\\":\\"bearer\\"');
+    expect(exportOf([stored(o, { ...withRef(), authIntent: 'synthetic-invalid' })], [o], col).cases[0]).toMatchObject({ status: 'blocked', reason: 'auth-unsupported' });
+  });
+
+  it('optional auth with no matching profile exports anonymous, as the run sends it', () => {
+    const o = op({ id: 'opO', requiresAuth: false, authOptional: true, security: [{ schemes: [{ name: 'Bearer', scopes: [] }] }, { schemes: [] }] } as Partial<ApiOperation>);
+    const out = exportOf([stored(o, withRef())], [o], bearerCollection());
+    expect(out.cases[0]).toMatchObject({ status: 'exported' });
+    expect(out.source).toContain('\\"auth\\":\\"none\\"');
+    expect(out.setup.envVars.map((v) => v.name)).not.toContain('STUDIO_BEARER_TOKEN');
+  });
+
+  it('a configured bearer case with no authorization rule is blocked', () => {
+    const o = secured('opS');
+    const out = exportOf([stored(o, withRef('prof-a'))], [o], bearerCollection(), undefined, false);
+    expect(out.cases[0]).toMatchObject({ status: 'blocked', reason: 'invalid-request' });
+    expect(out.source).not.toContain('\\"auth\\":\\"bearer\\"');
+  });
+
+  it('credential ref appears as a name only; no token or secret in source', () => {
+    const o = secured('opS');
+    const c = stored(o, withRef('ref-main'));
+    const out = exportOf([c], [o], bearerCollection());
+    expect(out.source).toContain('// Credential reference: ref-main (resolve outside this file)');
+    expect(out.cases[0]?.credentialRef).toBe('ref-main');
+    const everything = JSON.stringify(out);
+    expect(everything).not.toContain(token);
+  });
+
+  it('stale ref blocked revision-changed, deleted ref case-deleted', () => {
+    const o = op();
+    const c = stored(o, { revision: 2 });
+    const out = exportOf([c], [o], undefined, [{ id: c.id, revision: 1 }, { id: 'tcr_00000000000000ff', revision: 1 }]);
+    expect(out.cases.map((x) => [x.status, x.reason])).toEqual([['blocked', 'revision-changed'], ['blocked', 'case-deleted']]);
+  });
+
+  it('an unapproved case is skipped like a run', () => {
+    const o = op();
+    expect(exportOf([stored(o, { reviewStatus: 'review-required' })], [o]).cases[0]).toMatchObject({ status: 'skipped', reason: 'not-reviewed' });
+  });
+
+  it('legacy output is deterministic and keeps the bearer mapping', () => {
+    const items = [item(op({ requiresAuth: true }), [status()], {}, { requiresReview: true, reviewed: true }), item(op(), [status()])];
+    const first = build(items);
+    expect(build(items).source).toBe(first.source);
+    expect(first.source).toContain('\\"auth\\":\\"bearer\\"');
+    expect(first.source).toContain('\\"auth\\":\\"none\\"');
+    expect(first.source).not.toContain('Credential reference');
   });
 });
