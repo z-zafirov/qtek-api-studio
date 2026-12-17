@@ -9,6 +9,8 @@ import { jsonData, lit, safeComment, safeTitle } from './serialize.js';
 export interface HeaderInfo {
   environmentId: string;
   verification: ApprovedEnvironment['verification'];
+  /** Credential reference NAMES the stored cases select; never a value. */
+  credentialRefs?: string[];
 }
 
 export interface RuntimeConfig {
@@ -46,6 +48,7 @@ function renderHeader(header: HeaderInfo): string[] {
     '// No credentials are embedded. Set STUDIO_BEARER_TOKEN if an operation needs authentication.',
     '// Requests never follow redirects and only go to the approved environments embedded below.',
   );
+  for (const ref of header.credentialRefs ?? []) lines.push(`// Credential reference: ${safeComment(ref)} (resolve outside this file)`);
   return lines;
 }
 

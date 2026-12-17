@@ -9,6 +9,7 @@ import {
   ExportPlaywrightResponseSchema,
   GenerateTestsResponseSchema,
   ImportResponseSchema,
+  TestCaseResponseSchema,
   TestRunDetailSchema,
   type ExportPlaywrightResponse,
   type TargetConfig,
@@ -84,7 +85,7 @@ function readVerdicts(): Map<string, { verdict: Verdict; firstError: string }> {
   const verdicts = new Map<string, { verdict: Verdict; firstError: string }>();
   const walk = (suite: ReportSuite): void => {
     for (const spec of suite.specs ?? []) {
-      const caseId = /^(tc_[0-9a-f]{16})/.exec(spec.title)?.[1];
+      const caseId = /^(tcr?_[0-9a-f]{16})/.exec(spec.title)?.[1];
       const result = spec.tests[0]?.results.at(-1);
       if (caseId === undefined || result === undefined) continue;
       // Playwright prefixes a thrown Error's message with its name.
@@ -176,6 +177,66 @@ interface SuiteInput {
   countInherited?: () => number;
 }
 
+const exportVerdictsOf = readVerdicts;
+
+/**
+ * Stored pass: one manual GET case and one case whose assertions were edited are created and approved through the API,
+ * exported by `{id, revision}`, type-checked and executed, and compared with a stored W3 run of the same refs.
+ */
+async function storedSuite(
+  input: SuiteInput,
+  collectionId: string,
+  source: TestCase,
+  post: (path: string, body: unknown) => Promise<unknown>,
+  verdictsOf: typeof readVerdicts,
+): Promise<boolean> {
+  console.log(`\n-- stored suite (${input.name}) --`);
+  const base = `${input.studio.baseUrl}/api`;
+  const create = async (name: string): Promise<{ id: string; revision: number }> =>
+    TestCaseResponseSchema.parse(
+      await post('/tests', {
+        collectionId,
+        operationId: source.operationId,
+        category: 'positive',
+        name,
+        request: { environmentId: input.environmentId, pathParams: source.request.pathParams, queryParams: source.request.queryParams, headers: source.request.headers },
+        authIntent: 'none',
+        assertions: [{ type: 'status', expected: 200 }],
+      }),
+    ).testCase;
+  const approve = async (c: { id: string; revision: number }): Promise<{ id: string; revision: number }> =>
+    TestCaseResponseSchema.parse(await post(`/tests/${c.id}/approve`, { expectedRevision: c.revision })).testCase;
+
+  const manual = await approve(await create('Stored manual case'));
+  const created = await create('Stored edited case');
+  const patched = await fetch(`${base}/tests/${created.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ expectedRevision: created.revision, changes: { assertions: [{ type: 'status', expected: 200 }, { type: 'json-exists', path: '' }] } }),
+  });
+  if (!patched.ok) throw new Error(`PATCH /tests -> HTTP ${patched.status}`);
+  const edited = await approve(TestCaseResponseSchema.parse(await patched.json()).testCase);
+  const refs = [manual, edited].map((c) => ({ id: c.id, revision: c.revision }));
+
+  const run: TestRunDetail = TestRunDetailSchema.parse(await post('/tests/run', { collectionId, environmentId: input.environmentId, refs, confirmedStateChanges: [] }));
+  const exported: ExportPlaywrightResponse = ExportPlaywrightResponseSchema.parse(await post('/export/playwright', { collectionId, environmentId: input.environmentId, refs }));
+  const file = `stored-${input.file}`;
+  writeFileSync(join(outDir, file), exported.source);
+  const w3 = new Map(run.results.map((r) => [r.caseRef?.id ?? r.testCaseId, r.verdict]));
+
+  const tsc = await exec('npx', ['tsc', '-p', join('.generated', 'playwright-export', 'tsconfig.json')]);
+  console.log(`tsc: exit ${tsc.exitCode}${tsc.output.trim() === '' ? ' (no diagnostics)' : `\n${tsc.output.trim()}`}`);
+  clearReport();
+  const executed = await exec('npx', ['playwright', 'test', '-c', 'playwright.export.config.ts', file], { STUDIO_ENVIRONMENT_ID: input.environmentId });
+  console.log(executed.output.trim());
+  const verdicts = verdictsOf();
+  const rows = refs.map((r) => ({ caseId: r.id, w3: w3.get(r.id) ?? 'missing', exported: verdicts.get(r.id)?.verdict ?? 'missing' }));
+  for (const row of rows) console.log(`${row.caseId.padEnd(22)} | W3 ${row.w3.padEnd(7)} | export ${row.exported.padEnd(7)} | ${row.w3 === row.exported ? 'yes' : 'NO'}`);
+  const matched = rows.every((r) => r.w3 === r.exported && r.w3 === 'passed');
+  console.log(`stored parity: ${matched ? 'held' : 'FAILED'}`);
+  return tsc.exitCode === 0 && matched;
+}
+
 async function suite(input: SuiteInput): Promise<SuiteResult> {
   const post = async (path: string, body: unknown): Promise<unknown> => {
     const res = await fetch(`${input.studio.baseUrl}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -247,7 +308,8 @@ async function suite(input: SuiteInput): Promise<SuiteResult> {
   if (inheritedCount !== null) console.log(`requests that carried the Playwright config's use options (must be 0): ${inheritedCount}`);
   const isolated = inheritedCount === null || inheritedCount === 0;
 
-  const ok = tsc.exitCode === 0 && isolated && covered && fallbackShape && parity.every((r) => r.match) && negative.allDeniedAndUnsent;
+  const storedPass = await storedSuite(input, collectionId, cases[0] as TestCase, post, exportVerdictsOf);
+  const ok = tsc.exitCode === 0 && isolated && covered && fallbackShape && parity.every((r) => r.match) && negative.allDeniedAndUnsent && storedPass;
   return {
     name: input.name,
     environmentId: input.environmentId,

@@ -1,11 +1,14 @@
+import type { TestRunDetail, TestRunResult } from '@studio/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ResultFilter, RunState } from '../state/studio-state.js';
+import type { ReportGroupBy, ResultFilter, RunState } from '../state/studio-state.js';
 import { runDetail, timedOutRunDetail } from './fixtures.js';
 import { RunSummaryPanel } from './RunSummaryPanel.js';
 
-const render = (run: RunState, filter: ResultFilter = 'all'): string =>
-  renderToStaticMarkup(<RunSummaryPanel run={run} resultFilter={filter} onResultFilterChange={() => undefined} />);
+const render = (run: RunState, filter: ResultFilter = 'all', groupBy: ReportGroupBy = 'none'): string =>
+  renderToStaticMarkup(
+    <RunSummaryPanel run={run} resultFilter={filter} onResultFilterChange={() => undefined} groupBy={groupBy} onGroupByChange={() => undefined} />,
+  );
 const result = (detail = runDetail): RunState => ({ kind: 'result', run: detail });
 
 describe('RunSummaryPanel', () => {
@@ -95,5 +98,93 @@ describe('RunSummaryPanel', () => {
     const expected = { ...runDetail, results: runDetail.results.slice(0, 1).map((r) => ({ ...r, statusCode: 422 })) };
     const html = render(result(expected));
     expect(html).toContain('<span class="verdict passed">passed</span></td><td>HTTP 422</td>');
+  });
+
+  describe('additive report fields', () => {
+    const row = (key: string, over: Record<string, unknown> = {}) => ({ key, total: 2, passed: 1, failed: 1, errors: 0, skipped: 0, blocked: 0, passRate: 0.5, ...over });
+    const blockedResult = {
+      ...(runDetail.results[3] as TestRunResult),
+      testCaseId: 'tc_blocked',
+      skipReason: 'blocked' as const,
+      name: 'Delete station',
+      origin: 'manual' as const,
+      caseRef: { id: 'tcr_aaaaaaaaaaaaaaaa', revision: 4 },
+      blockReasons: [{ reason: 'confirmation-required' as const, message: 'State change was not confirmed' }],
+    };
+    const rich: TestRunDetail = {
+      ...runDetail,
+      results: [...runDetail.results, blockedResult],
+      selection: { kind: 'stored', requested: 6 },
+      report: {
+        ...runDetail.report,
+        counts: { ...runDetail.report.counts, skipped: 2, total: 6, blocked: 1 },
+        selection: { requestedCases: 6, selectedOperations: 2 },
+        blockReasons: [{ reason: 'confirmation-required', count: 1 }],
+        byOrigin: [row('manual'), row('generated', { passRate: null })],
+        byMethod: [row('GET')],
+        byTag: [row('stations')],
+        byCategory: [row('positive')],
+        byOperation: [{ ...row('getStation'), operationId: 'getStation', method: 'GET', path: '/fallback/v1/stations/{stationId}', tags: ['stations'], executed: true }],
+        design: {
+          operationsWithCases: 2,
+          operationsWithGeneratedCases: 1,
+          storedCases: { generated: 4, manual: 1, modified: 2 },
+          imported: 2,
+          scope: 'design-only-not-execution',
+          scopeLabel: 'Stored cases per imported operation',
+        },
+      },
+    };
+    it('blocked KPI and filter show blocked results with reasons', () => {
+      const html = render(result(rich));
+      expect(html).toContain('Skipped / blocked');
+      expect(html).toContain('of which blocked 1');
+      expect(html).toContain('Blocked');
+      const only = render(result(rich), 'blocked');
+      expect(only).toContain('tc_blocked');
+      expect(only).toContain('State change was not confirmed');
+      expect(only).toContain('tone-blocked');
+      expect(only).not.toContain('tc_pass');
+      expect(render(result(rich), 'skipped')).toContain('tc_blocked');
+    });
+    it('pass rate unchanged when blocked present', () => {
+      const html = render(result(rich));
+      expect(html).toContain('<p class="kpi-value">25.0%</p>');
+      expect(html).toContain('1/4 (25.0%)');
+    });
+    it('coverage text and denominator unchanged; design card labelled not execution coverage', () => {
+      const html = render(result(rich));
+      expect(html).toContain('1 of 2 imported operations');
+      expect(html).toContain('Design only — not execution coverage');
+      expect(html).toContain('Stored cases per imported operation');
+      expect(html).toContain('Generation never counts as execution coverage');
+      expect(html).toContain('Requested 6 cases · 2 operations selected');
+      expect(html).toMatch(/confirmation-required<\/td><td>1</);
+    });
+    it('group by origin/method/tag/category/operation rows', () => {
+      expect(render(result(rich), 'all', 'origin')).toMatch(/manual<\/td><td>2<\/td>/);
+      expect(render(result(rich), 'all', 'origin')).toContain('n/a (0 executed verdicts)');
+      expect(render(result(rich), 'all', 'method')).toContain('GET');
+      expect(render(result(rich), 'all', 'tag')).toContain('stations');
+      expect(render(result(rich), 'all', 'category')).toContain('positive');
+      const op = render(result(rich), 'all', 'operation');
+      expect(op).toContain('/fallback/v1/stations/{stationId}');
+      expect(op).toContain('executed: yes');
+      expect(render(result(rich), 'all', 'none')).not.toContain('executed: yes');
+    });
+    it('rows show origin and revision', () => {
+      const html = render(result(rich));
+      expect(html).toContain('Delete station');
+      expect(html).toContain('rev 4');
+      expect(html).toContain('manual');
+    });
+    it('legacy run without new fields renders as before', () => {
+      const html = render(result());
+      expect(html).not.toContain('Design only');
+      expect(html).not.toContain('of which blocked');
+      expect(html).not.toContain('Requested ');
+      expect(html).not.toContain('rev ');
+      expect(html).toContain('Skipped / blocked');
+    });
   });
 });

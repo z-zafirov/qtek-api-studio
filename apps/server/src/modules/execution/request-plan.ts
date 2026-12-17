@@ -28,14 +28,23 @@ function validationFailed(details: Detail[], message = 'Request validation faile
   return new AppError(400, 'VALIDATION_FAILED', message, details);
 }
 
-function checkHeaders(headers: Record<string, string>, collectionSchemes: readonly string[]): Record<string, string> {
+/** Whether the server owns this header: protected names and prefixes, and the header names of the collection's apiKey schemes. */
+export function isServerManagedHeader(name: string, collection: ApiCollection): boolean {
+  const lower = name.toLowerCase();
+  return (
+    PROTECTED_HEADERS.has(lower) ||
+    PROTECTED_PREFIXES.some((p) => lower.startsWith(p)) ||
+    collection.securitySchemes.some((s) => s.type === 'apiKey' && s.in === 'header' && s.paramName?.toLowerCase() === lower)
+  );
+}
+
+function checkHeaders(headers: Record<string, string>, collection: ApiCollection): Record<string, string> {
   const out: Record<string, string> = {};
-  const declaredByScheme = new Set(collectionSchemes.map((n) => n.toLowerCase()));
   for (const [name, value] of Object.entries(headers)) {
     const lower = name.toLowerCase();
     if (!HEADER_NAME.test(name)) throw validationFailed([{ path: `headers.${name}`, message: 'Invalid header name' }], 'Invalid header name');
     if (/[\r\n\0]/.test(value)) throw validationFailed([{ path: `headers.${name}`, message: 'Invalid header value' }], 'Invalid header value');
-    if (PROTECTED_HEADERS.has(lower) || PROTECTED_PREFIXES.some((p) => lower.startsWith(p)) || declaredByScheme.has(lower)) {
+    if (isServerManagedHeader(name, collection)) {
       throw validationFailed([{ path: `headers.${name}`, message: 'Managed by the server' }], `Header ${name} is managed by the server`);
     }
     out[lower] = value;
@@ -94,10 +103,7 @@ export function checkRequestShape(input: RequestShapeInput): { headers: Record<s
   }
   if (details.length > 0) throw validationFailed(details);
 
-  const headers = checkHeaders(
-    req.headers,
-    collection.securitySchemes.flatMap((s) => (s.type === 'apiKey' && s.in === 'header' && s.paramName !== undefined ? [s.paramName] : [])),
-  );
+  const headers = checkHeaders(req.headers, collection);
 
   const jsonMedia = Object.keys(operation.requestSchema?.content ?? {}).some((m) => /json/i.test(m));
   if (req.body !== undefined) {

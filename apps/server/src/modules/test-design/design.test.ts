@@ -173,6 +173,43 @@ describe('positive baseline', () => {
   });
 });
 
+describe('approved baseline data', () => {
+  const unresolved = (): ApiOperation =>
+    memOp({
+      parameters: [
+        param('q', { type: 'string' }, { required: true }),
+        param('d', { type: 'string' }, { required: true, example: 'doc' }),
+        param('opt', { type: 'string' }),
+      ],
+    });
+  it('baselineData undefined gives identical output', () => {
+    const op = find(charge, 'get_station_api_stations__station_id__get');
+    expect(design(charge, op, { baselineData: undefined })).toEqual(design(charge, op));
+  });
+  it('baselineData fills unresolved required query without review reason', () => {
+    const r = designMem(unresolved(), { categories: ['positive'], baselineData: { queryParams: { q: 'abc', d: 'doc' } } });
+    const [positive] = r.cases;
+    expect(positive?.request.queryParams).toEqual({ q: 'abc', d: 'doc' });
+    expect(positive?.requiresReview).toBe(false);
+    expect(positive?.rationale).toContain('values from approved baseline data');
+    expect(positive?.rationale).not.toContain('query.q');
+    expect(r.warnings.filter((w) => w.path === 'query.q')).toEqual([]);
+  });
+  it('fills an unresolved required path parameter', () => {
+    const op = find(charge, 'get_station_api_stations__station_id__get');
+    const r = design(charge, op, { categories: ['positive'], baselineData: { pathParams: { station_id: '7' } } });
+    expect(r.cases[0]?.request.pathParams).toEqual({ station_id: '7' });
+    expect(r.cases[0]?.requiresReview).toBe(false);
+  });
+  it('baselineData for a documented slot is ignored with warning', () => {
+    const r = designMem(unresolved(), { categories: ['positive'], baselineData: { queryParams: { q: 'abc', d: 'other', opt: 'x', nope: 'y' } } });
+    expect(r.cases[0]?.request.queryParams).toEqual({ q: 'abc', d: 'doc' });
+    const ignored = r.warnings.filter((w) => w.code === 'missing-value' && w.message.startsWith('baseline data for '));
+    expect(ignored.map((w) => w.path)).toEqual(['query.d', 'query.nope', 'query.opt']);
+    expect(ignored.every((w) => /^baseline data for \S+ ignored: /.test(w.message))).toBe(true);
+  });
+});
+
 describe('negative cases', () => {
   const op = (): ApiOperation => find(charge, 'list_stations_api_stations_get');
   it('differs from the baseline in exactly one input', () => {

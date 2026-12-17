@@ -16,6 +16,14 @@
   --accent: #007BC0;
   --on-accent: #FFFFFF;
   --teal-text: #48D6DD;
+  --security: #00A8B0;
+  --on-security: #1F2126;
+  --security-bg: #12393B;
+  --security-border: #1F6B6F;
+  --blocked-text: #FFA8A0;
+  --blocked-bg: #45201F;
+  --draft-text: #D5D8DD;
+  --draft-bg: #3A3D45;
   --blue-text: #70C8FF;
   --purple-text: #DB92D5;
   --teal-bg: #12393B;
@@ -47,6 +55,14 @@
   --accent: #007BC0;
   --on-accent: #FFFFFF;
   --teal-text: #005F63;
+  --security: #00A8B0;
+  --on-security: #1F2126;
+  --security-bg: #E1F5F6;
+  --security-border: #7FCFD3;
+  --blocked-text: #8A1F1F;
+  --blocked-bg: #FDE7E5;
+  --draft-text: #3A3D45;
+  --draft-bg: #E4E6EA;
   --blue-text: #005A8C;
   --purple-text: #7A1F74;
   --teal-bg: #E1F5F6;
@@ -244,3 +260,19 @@ details > summary { cursor: pointer; }
   .app-body.with-explorer .sidebar { grid-row: span 2; }
   .param-grid-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+.badge.tone-pass { background: var(--teal-bg); color: var(--pass); }
+.badge.tone-fail { background: var(--blocked-bg); color: var(--fail); }
+.badge.tone-warn { background: var(--warn-bg); color: var(--warn-text); }
+.badge.tone-skip, .badge.tone-neutral { background: var(--line); color: var(--skip-text); }
+.badge.tone-blocked { background: var(--blocked-bg); color: var(--blocked-text); }
+.badge.tone-draft { background: var(--draft-bg); color: var(--draft-text); }
+.badge.tone-security { background: var(--security-bg); color: var(--teal-text); border: 1px solid var(--security-border); }
+.dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 0; }
+.dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.dialog-modal { width: min(560px, 92vw); }
+.dialog-drawer { width: min(480px, 100vw); height: 100vh; max-height: 100vh; margin: 0 0 0 auto; border-radius: 0; }
+.dialog.tone-security { border-color: var(--security); }
+.dialog.tone-danger { border-color: var(--fail); }
+.dialog-head, .dialog-body, .dialog-foot { padding: var(--space-4); }
+.dialog-foot { display: flex; justify-content: flex-end; gap: var(--space-3); border-top: 1px solid var(--line); }

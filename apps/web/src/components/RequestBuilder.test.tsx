@@ -1,4 +1,5 @@
 import type { EnvironmentSummary } from '@studio/contracts';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { draftFromOperation } from '../state/studio-state.js';
@@ -20,6 +21,7 @@ const props = (over: Partial<RequestBuilderProps> = {}): RequestBuilderProps => 
   onParamChange: noop,
   onRequestTabChange: noop,
   onSend: noop,
+  onConfirmUnsafe: noop,
   ...over,
 });
 
@@ -83,5 +85,39 @@ describe('RequestBuilder', () => {
     const html = renderToStaticMarkup(<RequestBuilder {...props()} />);
     expect(html).toContain('<label for="request-environment">Environment</label><select id="request-environment"');
     expect(html).toContain('<label for="request-credential">Credential</label><select id="request-credential"');
+  });
+});
+
+/** RequestBuilder has no hooks, so it can be called as a function and its element tree searched. */
+function findSend(node: ReactNode): ReactElement<{ onClick?: () => void }> | undefined {
+  if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(node)) return Array.isArray(node) ? node.map(findSend).find((n) => n !== undefined) : undefined;
+  if (node.type === 'button' && node.props.onClick !== undefined && String(node.props.children).startsWith('Send')) return node;
+  return findSend(node.props.children);
+}
+const postStation = { ...getStation, id: 'postStation', method: 'POST' as const };
+
+describe('RequestBuilder auth', () => {
+  it('GET Send calls onSend', () => {
+    const calls: string[] = [];
+    findSend(RequestBuilder(props({ onSend: () => calls.push('send'), onConfirmUnsafe: () => calls.push('confirm') })))?.props.onClick?.();
+    expect(calls).toEqual(['send']);
+  });
+  it('POST Send calls onConfirmUnsafe, not onSend', () => {
+    const calls: string[] = [];
+    findSend(RequestBuilder(props({ operation: postStation, draft: draftFromOperation(postStation, 'charge-fallback'), onSend: () => calls.push('send'), onConfirmUnsafe: () => calls.push('confirm') })))?.props.onClick?.();
+    expect(calls).toEqual(['confirm']);
+  });
+  it('auth tab lists OR-of-AND requirement and source', () => {
+    const operation = {
+      ...listSessions,
+      authOptional: true,
+      security: [{ schemes: [{ name: 'HTTPBearer', scopes: [] }, { name: 'ApiKey', scopes: [] }] }, { schemes: [{ name: 'HTTPBasic', scopes: [] }] }],
+    };
+    const html = renderToStaticMarkup(<RequestBuilder {...props({ operation, draft: draftFromOperation(operation, 'charge-fallback'), requestTab: 'auth' })} />);
+    expect(html).toContain('HTTPBearer AND ApiKey');
+    expect(html).toContain('HTTPBasic');
+    expect(html).toContain(' OR ');
+    expect(html).toContain('from operation');
+    expect(html).toContain('Optional auth');
   });
 });

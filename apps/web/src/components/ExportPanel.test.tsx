@@ -1,3 +1,4 @@
+import type { ExportCase } from '@studio/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { copyText, downloadName, toBlobParts } from './export-download.js';
@@ -40,6 +41,32 @@ describe('ExportPanel', () => {
   });
   it('labels a live export as live', () => {
     expect(render({ kind: 'result', response: { ...exportResponse, dataSource: 'live' } })).toContain('Live target');
+  });
+});
+
+describe('ExportPanel stored export', () => {
+  const blocked = (caseId: string, reason: ExportCase['reason'], over: Partial<ExportCase> = {}): ExportCase => ({
+    ...(exportResponse.cases[1] as ExportCase),
+    caseId,
+    status: 'blocked',
+    ...(reason === undefined ? {} : { reason }),
+    ...over,
+  });
+  const stored = {
+    ...exportResponse,
+    cases: [
+      blocked('tcr_aaaaaaaaaaaaaaaa', 'state-changing', { authIntent: 'configured', credentialRef: 'fallback-token' }),
+      blocked('tcr_bbbbbbbbbbbbbbbb', 'revision-changed'),
+      blocked('tcr_cccccccccccccccc', 'case-deleted'),
+      blocked('tcr_dddddddddddddddd', 'unresolved-variable'),
+      blocked('tcr_eeeeeeeeeeeeeeee', 'auth-unsupported'),
+    ],
+  };
+  it('new blocked reasons rendered; credential reference names only', () => {
+    const html = render({ kind: 'result', response: stored });
+    for (const reason of ['state-changing', 'revision-changed', 'case-deleted', 'unresolved-variable', 'auth-unsupported']) expect(html).toContain(`blocked (${reason})`);
+    expect(html).toContain('badge tone-blocked');
+    expect(html).toContain('Credential reference: fallback-token (resolved outside this file)');
   });
 });
 

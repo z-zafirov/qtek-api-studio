@@ -1,10 +1,13 @@
-import type { TargetConfig } from '@studio/contracts';
+import type { StoredTestCase, TargetConfig } from '@studio/contracts';
 import express, { type Express, type Router } from 'express';
 import type { ServerConfig } from './config/env.js';
 import { errorMiddleware, notFound } from './http/errors.js';
 import { securityHeaders } from './http/security-headers.js';
 import { createCollectionStore } from './modules/collections/index.js';
 import { OUTBOUND_HTTP_POLICY, adaptCredentialResolver, createRequestExecutor, type CredentialResolver } from './modules/execution/index.js';
+import { evaluateEligibility } from './modules/test-runs/eligibility.js';
+import { preflight } from './modules/test-runs/preflight.js';
+import { createTestCaseRepository, createTestCaseService } from './modules/test-cases/index.js';
 import { createOpenApiImporter } from './modules/openapi-import/index.js';
 import { createTestRunner, type TestRunnerDeps } from './modules/test-runs/index.js';
 import { loadSyntheticPairwiseFixture, type SyntheticPairwiseFixture } from './modules/test-design/synthetic-fixture.js';
@@ -22,6 +25,7 @@ import { createExecutionRouter } from './routes/execution.js';
 import { createHealthRouter } from './routes/health.js';
 import { createOpenApiImportRouter } from './routes/openapi-import.js';
 import { createPlaywrightExportRouter } from './routes/playwright-export.js';
+import { createTestCasesRouter } from './routes/test-cases.js';
 import { createTestDesignRouter } from './routes/test-design.js';
 import { createTestRunsRouter } from './routes/test-runs.js';
 
@@ -45,6 +49,8 @@ export interface AppDeps {
   syntheticPairwise?: SyntheticPairwiseFixture;
   /** Test-only: never passed by the entry point. */
   testRuns?: Partial<Pick<TestRunnerDeps, 'runTimeoutMs' | 'newRunId' | 'clock'>>;
+  /** Test-only: never passed by the entry point. */
+  testCases?: { newId?: () => string; limits?: { maxTotal?: number; maxPerCollection?: number } };
   /** Test-only: never passed by the entry point. */
   extraRouters?: Router[];
 }
@@ -77,24 +83,43 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.credentialResolver === undefined ? {} : { credentialResolver: deps.credentialResolver }),
     outbound,
   });
+  const testCaseRepository = createTestCaseRepository(deps.testCases?.limits);
+  const testCases = createTestCaseService({
+    repository: testCaseRepository,
+    collections,
+    registry,
+    credentialStore,
+    now,
+    ...(deps.testCases?.newId === undefined ? {} : { newId: deps.testCases.newId }),
+  });
   const runner = createTestRunner({
     executor,
     collections,
     registry,
     syntheticPairwise,
+    testCases,
+    policy,
+    auth,
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...deps.testRuns,
   });
 
+  const isCurrentlyEligible = (c: StoredTestCase): boolean => {
+    const collection = collections.get(c.collectionId);
+    if (collection === undefined) return false;
+    return evaluateEligibility({ testCase: c, collection, environmentId: c.request.environmentId, registry }, { policy, auth }).executable;
+  };
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders);
   // Mounted before the global 100 kb parser: the import route carries its own 3 MB parser.
   app.use('/api', createOpenApiImportRouter({ importer, collections }));
   // Same for the run route: its own 1 MB parser, because schema assertions inflate the body.
-  app.use('/api', createTestRunsRouter({ runner }));
+  app.use('/api', createTestRunsRouter({ runner, preflight: (req) => preflight(req, { testCases, collections, registry, policy, auth }) }));
   // Export carries its own 1 MB parser too. It never executes, so it never takes the run lock.
-  app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise }));
+  // Test cases carry their own 1 MB parser as well.
+  app.use('/api', createTestCasesRouter({ testCases }));
+  app.use('/api', createPlaywrightExportRouter({ collections, registry, syntheticPairwise, testCases, authz: { policy, auth } }));
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', createHealthRouter({ config: deps.config, now, registry }));
   app.use('/api', createCollectionsRouter({ collections }));
@@ -102,7 +127,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api', createCredentialsRouter({ credentialStore }));
   app.use('/api', createAuthRouter({ authManager, policy, collections, registry }));
   app.use('/api', createExecutionRouter({ executor }));
-  app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise }));
+  app.use('/api', createTestDesignRouter({ collections, registry, syntheticPairwise, testCases, isCurrentlyEligible, clock: () => performance.now(), now }));
   for (const router of deps.extraRouters ?? []) app.use('/api', router);
   app.use('/api', notFound);
   app.use(errorMiddleware);

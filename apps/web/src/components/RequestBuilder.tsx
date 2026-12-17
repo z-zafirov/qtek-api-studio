@@ -1,7 +1,8 @@
-import type { ApiOperation, CredentialRefSummary, EnvironmentSummary, ParameterDefinition } from '@studio/contracts';
+import type { ApiOperation, CredentialRefSummary, OperationAuthCheck, EnvironmentSummary, ParameterDefinition } from '@studio/contracts';
 import { paramSchemaInfo } from '../state/param-schema.js';
 import { bodyJsonError, defaultRequestTab, jsonBodyMedia, missingRequired, type RequestDraft, type RequestTab } from '../state/studio-state.js';
 import { authNotice, EnvironmentStatus } from './EnvironmentStatus.js';
+import { OperationAuthBadges } from './OperationAuthBadges.js';
 import { Card } from './ui/Card.js';
 import { MethodBadge } from './ui/MethodBadge.js';
 import { TabPanel, Tabs } from './ui/Tabs.js';
@@ -16,8 +17,15 @@ export interface RequestBuilderProps {
   onRequestTabChange: (tab: RequestTab) => void;
   onDraftChange: (patch: Partial<RequestDraft>) => void;
   onParamChange: (location: 'pathParams' | 'queryParams' | 'headers', name: string, value: string) => void;
+  /** The selected profile's check for this operation, from the backend. */
+  authCheck?: OperationAuthCheck;
   onSend: () => void;
+  /** Called instead of `onSend` for a state-changing method; the caller asks the user first. */
+  onConfirmUnsafe: () => void;
 }
+
+const SAFE_METHODS: readonly string[] = ['GET', 'HEAD', 'OPTIONS'];
+const SOURCE_LABEL = { operation: 'from operation', global: 'global', none: 'explicit anonymous' } as const;
 
 const LOCATIONS = [
   { tab: 'path', location: 'path', field: 'pathParams', title: 'Path', empty: 'No path parameters.' },
@@ -129,7 +137,7 @@ export function RequestBuilder(props: RequestBuilderProps) {
             )}
           </select>
         </div>
-        <button type="button" disabled={blocked} onClick={props.onSend}>
+        <button type="button" disabled={blocked} onClick={SAFE_METHODS.includes(operation.method) ? props.onSend : props.onConfirmUnsafe}>
           {props.sending ? 'Sending…' : 'Send'}
         </button>
       </div>
@@ -166,6 +174,14 @@ export function RequestBuilder(props: RequestBuilderProps) {
       })}
       <TabPanel id="auth" idPrefix="request" active={active === 'auth'}>
         <p>{operation.requiresAuth ? authNotice(operation, props.credentials) : 'This operation declares no authentication.'}</p>
+        {operation.security.length > 0 && (
+          <p>
+            Requires:{' '}
+            {operation.security.map((r) => (r.schemes.length === 0 ? 'anonymous' : r.schemes.map((s) => s.name).join(' AND '))).join(' OR ')}
+          </p>
+        )}
+        <p className="muted">Source: {SOURCE_LABEL[operation.securitySource]}</p>
+        <OperationAuthBadges operation={operation} {...(props.authCheck === undefined ? {} : { check: props.authCheck })} />
       </TabPanel>
       <TabPanel id="body" idPrefix="request" active={active === 'body'}>
         {hasBody ? (

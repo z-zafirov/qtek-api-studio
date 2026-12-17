@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { exportResponse, runDetail } from '../components/fixtures.js';
+import * as client from './studio-client.js';
 import { executeRequest, exportPlaywright, generateTests, importSpec, listCollections, runTests } from './studio-client.js';
 
 const json = (b: unknown, status = 200): Response => new Response(JSON.stringify(b), { status });
@@ -95,5 +96,72 @@ describe('studio client', () => {
     const env = { error: { code: 'VALIDATION_FAILED', message: 'Invalid export request' } };
     expect(await exportPlaywright(req, () => Promise.resolve(json(env, 400)))).toEqual({ ok: false, error: { code: 'VALIDATION_FAILED', message: 'Invalid export request' } });
     expect(await exportPlaywright(req, () => Promise.resolve(json({ filename: 'x' })))).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
+  });
+
+  describe('stored-case, auth and run routes', () => {
+    const rev = { expectedRevision: 2 };
+    const draft = {} as Parameters<typeof client.createTestCase>[0];
+    const table: [string, (f: typeof fetch) => Promise<unknown>, string, string, unknown?][] = [
+      ['listAuthProfiles', (f) => client.listAuthProfiles(f), 'GET', '/api/auth/profiles'],
+      ['getAuthStatus', (f) => client.getAuthStatus(undefined, f), 'GET', '/api/auth/status'],
+      ['authenticate', (f) => client.authenticate({ profileId: 'p' }, f), 'POST', '/api/auth/authenticate', { profileId: 'p' }],
+      ['disconnect', (f) => client.disconnect({ profileId: 'p' }, f), 'POST', '/api/auth/disconnect', { profileId: 'p' }],
+      ['getOperationAuth', (f) => client.getOperationAuth({ collectionId: 'c', environmentId: 'e' }, f), 'GET', '/api/auth/operations?collectionId=c&environmentId=e'],
+      ['listTestCases', (f) => client.listTestCases({ collectionId: 'c' }, f), 'GET', '/api/tests?collectionId=c'],
+      ['getTestCase', (f) => client.getTestCase('t1', f), 'GET', '/api/tests/t1'],
+      ['createTestCase', (f) => client.createTestCase(draft, f), 'POST', '/api/tests', draft],
+      ['validateTestCase', (f) => client.validateTestCase(draft, f), 'POST', '/api/tests/validate', draft],
+      ['updateTestCase', (f) => client.updateTestCase('t1', { expectedRevision: 1 } as never, f), 'PATCH', '/api/tests/t1', { expectedRevision: 1 }],
+      ['deleteTestCase', (f) => client.deleteTestCase('t1', 3, f), 'DELETE', '/api/tests/t1?expectedRevision=3'],
+      ['duplicateTestCase', (f) => client.duplicateTestCase('t1', rev, f), 'POST', '/api/tests/t1/duplicate', rev],
+      ['approveTestCase', (f) => client.approveTestCase('t1', rev, f), 'POST', '/api/tests/t1/approve', rev],
+      ['resetTestCase', (f) => client.resetTestCase('t1', rev, f), 'POST', '/api/tests/t1/reset', rev],
+      ['bulkGenerateTests', (f) => client.bulkGenerateTests({ collectionId: 'c' } as never, f), 'POST', '/api/tests/generate', { collectionId: 'c' }],
+      ['preflightTests', (f) => client.preflightTests({ collectionId: 'c' } as never, f), 'POST', '/api/tests/preflight', { collectionId: 'c' }],
+      ['runStoredTests', (f) => client.runStoredTests({ collectionId: 'c' } as never, f), 'POST', '/api/tests/run', { collectionId: 'c' }],
+      ['listRuns', (f) => client.listRuns(f), 'GET', '/api/runs'],
+      ['getRun', (f) => client.getRun('r1', f), 'GET', '/api/runs/r1'],
+      ['exportStoredPlaywright', (f) => client.exportStoredPlaywright({ collectionId: 'c' } as never, f), 'POST', '/api/export/playwright', { collectionId: 'c' }],
+    ];
+    it.each(table)('%s calls the documented method and path', async (_n, run, method, path, body) => {
+      const f = vi.fn().mockResolvedValue(json({}));
+      await run(f);
+      expect(f.mock.calls[0]?.[0]).toBe(path);
+      const init = f.mock.calls[0]?.[1] as RequestInit | undefined;
+      expect(init?.method ?? 'GET').toBe(method);
+      if (body !== undefined) expect(JSON.parse(init?.body as string)).toEqual(body);
+    });
+    it('query builders omit undefined and encode ids', async () => {
+      const f = vi.fn().mockResolvedValue(json({}));
+      await client.getAuthStatus('a b/c', f);
+      await client.getOperationAuth({ collectionId: 'c&1', environmentId: 'e', credentialRef: undefined, authIntent: 'none' }, f);
+      await client.listTestCases({ collectionId: 'c', operationId: undefined, environmentId: 'e x' }, f);
+      await client.getTestCase('a/b', f);
+      expect(f.mock.calls.map((c) => c[0])).toEqual([
+        '/api/auth/status?profileId=a+b%2Fc',
+        '/api/auth/operations?collectionId=c%261&environmentId=e&authIntent=none',
+        '/api/tests?collectionId=c&environmentId=e+x',
+        '/api/tests/a%2Fb',
+      ]);
+    });
+    it('envelope reason is copied into ClientError', async () => {
+      const env = { error: { code: 'AUTHORIZATION_DENIED', message: 'x', reason: 'method-not-allowed' } };
+      expect(await client.runStoredTests({ collectionId: 'c' } as never, () => Promise.resolve(json(env, 403)))).toEqual({
+        ok: false,
+        error: { code: 'AUTHORIZATION_DENIED', message: 'x', reason: 'method-not-allowed' },
+      });
+    });
+    it('a response that fails its schema is BAD_RESPONSE', async () => {
+      const status = { profileId: 'p', label: 'P', kind: 'static-bearer', scheme: 'bearer', environmentId: 'e', origin: null, verification: null, state: 'ready', tokenAvailable: false, configErrors: [] };
+      expect(await client.authenticate({ profileId: 'p' }, () => Promise.resolve(json(status)))).toMatchObject({ ok: true });
+      const leaked = { ...status, ['tok' + 'en']: 'x' };
+      expect(await client.authenticate({ profileId: 'p' }, () => Promise.resolve(json(leaked)))).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
+    });
+    it('authenticate body contains only profileId and collectionId', async () => {
+      const f = vi.fn().mockResolvedValue(json({}));
+      await client.authenticate({ profileId: 'p', collectionId: 'c', extra: 'x' } as never, f);
+      const sent = JSON.parse((f.mock.calls[0]?.[1] as RequestInit).body as string) as Record<string, unknown>;
+      expect(Object.keys(sent).sort()).toEqual(['collectionId', 'profileId']);
+    });
   });
 });

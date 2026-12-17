@@ -60,8 +60,8 @@ describe('createStudioClient requests', () => {
 
 describe('createStudioClient results', () => {
   it('returns parsed data', async () => {
-    const { client } = fake(() => json({ runs: [] }));
-    expect(await client.listRuns()).toEqual({ ok: true, data: { runs: [] } });
+    const { client } = fake(() => json({ runs: [], storage: 'in-memory' }));
+    expect(await client.listRuns()).toEqual({ ok: true, data: { runs: [], storage: 'in-memory' } });
   });
   it('maps an ErrorEnvelope to code and message', async () => {
     const { client } = fake(() => json({ error: { code: 'RUN_IN_PROGRESS', message: 'busy' } }, 409));

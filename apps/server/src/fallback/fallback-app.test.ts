@@ -47,6 +47,17 @@ describe('fallback app', () => {
     expect(res.status).toBe(405);
     expect(ErrorEnvelopeSchema.parse(await res.json()).error.message).toContain('read-only');
   });
+  it('lists issued tokens only when the test option is on', async () => {
+    const exposing = await startTestServer(createFallbackApp({ auth: { username, password }, exposeIssuedTokens: true }));
+    try {
+      const token = await tokenFor(exposing.baseUrl);
+      expect(((await (await fetch(`${exposing.baseUrl}/fallback/v1/auth/issued`)).json()) as { tokens: string[] }).tokens).toEqual([token]);
+      expect((await fetch(`${authed.baseUrl}/fallback/v1/auth/issued`)).status).toBe(404);
+    } finally {
+      await exposing.close();
+    }
+  });
+
   it('serves the spec and a docs page declaring it', async () => {
     const html = await (await fetch(`${server.baseUrl}/fallback/docs`)).text();
     expect(html).toContain("url: './openapi.json'");

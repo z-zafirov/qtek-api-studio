@@ -22,6 +22,8 @@ export const ErrorCodeSchema = z.enum([
   'PRECONDITION_UNRESOLVED',
   'AUTH_FAILED',
   'AUTH_CONFIG_INVALID',
+  'REVISION_CONFLICT',
+  'TEST_CASE_LIMIT',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 

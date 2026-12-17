@@ -25,6 +25,7 @@ const PAIRS: [string, string][] = [
   ['text', 'bg'], ['text', 'surface'], ['muted', 'surface'], ['muted', 'bg'], ['on-accent', 'accent'],
   ['pass', 'surface'], ['fail', 'surface'], ['warn-text', 'surface'], ['skip-text', 'surface'],
   ['blue-text', 'surface'], ['teal-text', 'surface'], ['purple-text', 'surface'], ['nav-active-text', 'nav-active-bg'],
+  ['on-security', 'security'], ['blocked-text', 'blocked-bg'], ['draft-text', 'draft-bg'], ['teal-text', 'security-bg'],
   ...['get', 'post', 'put', 'patch', 'delete', 'neutral'].map((m): [string, string] => [`m-${m}-fg`, `m-${m}-bg`]),
 ];
 
